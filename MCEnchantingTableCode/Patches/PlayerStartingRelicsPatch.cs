@@ -3,6 +3,7 @@ using MCEnchantingTable.MCEnchantingTableCode.Models;
 using MCEnchantingTable.MCEnchantingTableCode.Rules;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Models;
+using MCEnchantingTable.MCEnchantingTableCode.Config;
 
 namespace MCEnchantingTable.MCEnchantingTableCode.Patches;
 
@@ -18,6 +19,7 @@ internal static class PlayerStartingRelicsPatch
     {
         StrangeBook strangeBook = (StrangeBook)ModelDb.Relic<StrangeBook>().ToMutable();
         strangeBook.ApplyRulesSnapshot(BookRulesSession.ForNewRun());
+        strangeBook.ApplyGameplayConfigSnapshot(GameplaySettings.SerializeGameplaySettings());
         __instance.AddRelicInternal(strangeBook);
     }
 }

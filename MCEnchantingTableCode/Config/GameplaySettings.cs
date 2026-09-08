@@ -6,10 +6,12 @@ namespace MCEnchantingTable.MCEnchantingTableCode.Config;
 /// <summary>One BaseLib registration and the original MCEnchantingTable.cfg file.</summary>
 public sealed class GameplaySettings : SimpleModConfig
 {
-    private static GameplayConfig _current = DefaultSettingsFactory.CreateDefaultConfig();
+    private static GameplayConfig _local = DefaultSettingsFactory.CreateDefaultConfig();
+    private static GameplayConfig? _activeSession;
     private static readonly Dictionary<string, int> LegacyValues = [];
     private static bool _loadedUnified;
-    public static GameplayConfig Current => _current;
+    public static GameplayConfig Current => _activeSession ?? _local;
+    internal static GameplayConfig LocalCurrent => _local;
     [ConfigIgnore] public static int Revision { get; private set; }
 
     // BaseLib 3.4.5 persists properties through TypeConverter strings, not nested JSON.
@@ -17,10 +19,10 @@ public sealed class GameplaySettings : SimpleModConfig
     [ConfigHideInUI]
     public static string GameplayJson
     {
-        get => SerializeGameplaySettings();
+        get => SerializeLocalGameplaySettings();
         set
         {
-            _current = GameplayConfigCodec.Load(value, DefaultSettingsFactory.CreateDefaultConfig(),
+            _local = GameplayConfigCodec.Load(value, DefaultSettingsFactory.CreateDefaultConfig(),
                 message => MainFile.Logger.Warn("Gameplay config: " + message));
             _loadedUnified = true;
             Revision++;
@@ -34,11 +36,11 @@ public sealed class GameplaySettings : SimpleModConfig
         {
             string path = Assets.MCEnchantingTableAssets.ConfigAssets.EnchantmentConfigPath;
             if (Godot.FileAccess.FileExists(path))
-                _current = GameplayConfigCodec.Load(Godot.FileAccess.GetFileAsString(path),
+                _local = GameplayConfigCodec.Load(Godot.FileAccess.GetFileAsString(path),
                     DefaultSettingsFactory.CreateDefaultConfig(), message => MainFile.Logger.Warn("Gameplay migration: " + message));
             foreach ((string name, int value) in LegacyValues)
-                typeof(BookGainSettings).GetProperty(name)!.SetValue(_current.BookGain, value);
-            _current = GameplayConfigCodec.Load(SerializeGameplaySettings(), DefaultSettingsFactory.CreateDefaultConfig());
+                typeof(BookGainSettings).GetProperty(name)!.SetValue(_local.BookGain, value);
+            _local = GameplayConfigCodec.Load(SerializeLocalGameplaySettings(), DefaultSettingsFactory.CreateDefaultConfig());
             Revision++;
         }
         LegacyValues.Clear();
@@ -67,7 +69,7 @@ public sealed class GameplaySettings : SimpleModConfig
 
     internal void Edit(Action<GameplayConfig> edit)
     {
-        edit(_current);
+        edit(_local);
         Revision++;
         Changed();
         Save();
@@ -75,7 +77,7 @@ public sealed class GameplaySettings : SimpleModConfig
 
     internal void ResetAll()
     {
-        _current = DefaultSettingsFactory.CreateDefaultConfig();
+        _local = DefaultSettingsFactory.CreateDefaultConfig();
         Revision++;
         Changed();
         Save();
@@ -84,13 +86,33 @@ public sealed class GameplaySettings : SimpleModConfig
 
     protected override void RestoreDefaultsNoConfirm() => ResetAll();
 
-    public static string SerializeGameplaySettings() => GameplayConfigCodec.SerializeGameplaySettings(_current);
-    public static string GetGameplayConfigFingerprint() => GameplayConfigCodec.GetGameplayConfigFingerprint(_current);
+    public static string SerializeGameplaySettings() => GameplayConfigCodec.SerializeGameplaySettings(Current);
+    public static string SerializeLocalGameplaySettings() => GameplayConfigCodec.SerializeGameplaySettings(_local);
+    public static string GetGameplayConfigFingerprint() => GameplayConfigCodec.GetGameplayConfigFingerprint(Current);
 
-    [ConfigHideInUI] public static int Act1NormalCombatsPerReward { get => Current.BookGain.Act1NormalCombatsPerReward; set => LegacyValues[nameof(Act1NormalCombatsPerReward)] = value; }
-    [ConfigHideInUI] public static int Act2NormalCombatsPerReward { get => Current.BookGain.Act2NormalCombatsPerReward; set => LegacyValues[nameof(Act2NormalCombatsPerReward)] = value; }
-    [ConfigHideInUI] public static int Act3NormalCombatsPerReward { get => Current.BookGain.Act3NormalCombatsPerReward; set => LegacyValues[nameof(Act3NormalCombatsPerReward)] = value; }
-    [ConfigHideInUI] public static int NormalCombatBookRewardAmount { get => Current.BookGain.NormalCombatBookRewardAmount; set => LegacyValues[nameof(NormalCombatBookRewardAmount)] = value; }
-    [ConfigHideInUI] public static int EliteBookRewardAmount { get => Current.BookGain.EliteBookRewardAmount; set => LegacyValues[nameof(EliteBookRewardAmount)] = value; }
-    [ConfigHideInUI] public static int BossBookRewardAmount { get => Current.BookGain.BossBookRewardAmount; set => LegacyValues[nameof(BossBookRewardAmount)] = value; }
+    internal static void ActivateSession(string json, string source)
+    {
+        _activeSession = GameplayConfigCodec.Load(json, DefaultSettingsFactory.CreateDefaultConfig(),
+            message => MainFile.Logger.Warn("Host gameplay config: " + message));
+        Revision++;
+        MainFile.Logger.Info($"[Config MP] ActiveSessionConfig source={source} fingerprint={GetGameplayConfigFingerprint()}.");
+    }
+
+    internal static void ActivateSessionFromLocal(string source) =>
+        ActivateSession(SerializeLocalGameplaySettings(), source);
+
+    internal static void ClearActiveSession()
+    {
+        if (_activeSession is null) return;
+        _activeSession = null;
+        Revision++;
+        MainFile.Logger.Info($"[Config MP] ActiveSessionConfig source=Local fingerprint={GetGameplayConfigFingerprint()}.");
+    }
+
+    [ConfigHideInUI] public static int Act1NormalCombatsPerReward { get => _local.BookGain.Act1NormalCombatsPerReward; set => LegacyValues[nameof(Act1NormalCombatsPerReward)] = value; }
+    [ConfigHideInUI] public static int Act2NormalCombatsPerReward { get => _local.BookGain.Act2NormalCombatsPerReward; set => LegacyValues[nameof(Act2NormalCombatsPerReward)] = value; }
+    [ConfigHideInUI] public static int Act3NormalCombatsPerReward { get => _local.BookGain.Act3NormalCombatsPerReward; set => LegacyValues[nameof(Act3NormalCombatsPerReward)] = value; }
+    [ConfigHideInUI] public static int NormalCombatBookRewardAmount { get => _local.BookGain.NormalCombatBookRewardAmount; set => LegacyValues[nameof(NormalCombatBookRewardAmount)] = value; }
+    [ConfigHideInUI] public static int EliteBookRewardAmount { get => _local.BookGain.EliteBookRewardAmount; set => LegacyValues[nameof(EliteBookRewardAmount)] = value; }
+    [ConfigHideInUI] public static int BossBookRewardAmount { get => _local.BookGain.BossBookRewardAmount; set => LegacyValues[nameof(BossBookRewardAmount)] = value; }
 }

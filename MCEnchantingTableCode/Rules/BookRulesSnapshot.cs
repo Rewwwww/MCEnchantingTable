@@ -18,14 +18,8 @@ public readonly record struct BookRulesSnapshot(
         b.Act1NormalCombatsPerReward, b.Act2NormalCombatsPerReward, b.Act3NormalCombatsPerReward,
         b.NormalCombatBookRewardAmount, b.EliteBookRewardAmount, b.BossBookRewardAmount, b.RemainderCompensation);
 
-    public static BookRulesSnapshot FromGlobalSettings() => new BookRulesSnapshot(
-        GameplaySettings.Act1NormalCombatsPerReward,
-        GameplaySettings.Act2NormalCombatsPerReward,
-        GameplaySettings.Act3NormalCombatsPerReward,
-        GameplaySettings.NormalCombatBookRewardAmount,
-        GameplaySettings.EliteBookRewardAmount,
-        GameplaySettings.BossBookRewardAmount,
-        GameplaySettings.Current.BookGain.RemainderCompensation).Sanitized();
+    public static BookRulesSnapshot FromGlobalSettings() =>
+        FromSettings(GameplaySettings.Current.BookGain).Sanitized();
 
     public int GetNormalCombatsPerReward(int actIndex) => actIndex switch
     {

@@ -28,6 +28,39 @@ internal static class MCEnchantmentConfig
         entry.CanonicalModel.CanEnchant(card) &&
         MCEnchantCompatibility.CanEnchantSafely(entry, card));
 
+    public static bool ValidateCandidate(
+        CardModel card,
+        MCEnchantmentCandidate candidate,
+        out string reason)
+    {
+        Entry? entry = Entries.FirstOrDefault(candidateEntry =>
+            candidateEntry.ModelId == candidate.EnchantmentModelId);
+        if (entry is null)
+        {
+            reason = "Enchantment is not enabled in the active gameplay config.";
+            return false;
+        }
+        if (!entry.TryGetAmount(candidate.Level, out int configuredAmount) ||
+            configuredAmount != candidate.Amount)
+        {
+            reason = "Candidate level or amount does not match the active gameplay config.";
+            return false;
+        }
+        if (!entry.CanonicalModel.CanEnchant(card))
+        {
+            reason = "Canonical CanEnchant returned false.";
+            return false;
+        }
+        CompatibilityResult compatibility = MCEnchantCompatibility.Evaluate(entry, card);
+        if (!compatibility.IsAllowed)
+        {
+            reason = compatibility.Reason;
+            return false;
+        }
+        reason = string.Empty;
+        return true;
+    }
+
     private static RuntimeConfig Load()
     {
         GameplayConfig document = GameplayConfigCodec.Load(

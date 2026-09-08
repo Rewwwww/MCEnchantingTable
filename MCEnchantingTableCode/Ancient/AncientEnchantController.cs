@@ -7,6 +7,8 @@ using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Runs;
+using MegaCrit.Sts2.Core.Entities.Multiplayer;
+using MCEnchantingTable.MCEnchantingTableCode.Enchanting;
 
 namespace MCEnchantingTable.MCEnchantingTableCode.Ancient;
 
@@ -26,17 +28,25 @@ internal static class AncientEnchantController
             return Task.FromResult(false);
         }
 
-        if (RunManager.Instance.NetService.Type.IsMultiplayer())
-        {
-            CustomTargetedMessageWrapper.Send(new AncientEnchantOpportunityUsedMessage
-            {
-                EncounterKey = encounterKey,
-                AncientId = ancient.Id.ToString(),
-                LocationValue = player.RunState.RunLocation,
-            });
-        }
-
         return Task.FromResult(true);
+    }
+
+    internal static void BroadcastResult(AncientEventModel ancient, EnchantChoiceResult result)
+    {
+        if (!result.Success || ancient.Owner is not { } player ||
+            !RunManager.Instance.NetService.Type.IsMultiplayer() ||
+            !TryCreateEncounterKey(ancient, out string encounterKey)) return;
+        CustomTargetedMessageWrapper.Send(new AncientEnchantOpportunityUsedMessage
+        {
+            EncounterKey = encounterKey,
+            AncientId = ancient.Id.ToString(),
+            DeckIndex = result.DeckIndex,
+            EnchantmentCategory = result.EnchantmentModelId!.Category,
+            EnchantmentEntry = result.EnchantmentModelId.Entry,
+            Level = (int)result.Level,
+            Amount = result.Amount,
+            LocationValue = player.RunState.RunLocation,
+        });
     }
 
     public static bool CanEnchant(AncientEventModel ancient)
@@ -63,22 +73,32 @@ internal static class AncientEnchantController
         return book is not null && !book.HasAncientEnchantOpportunity(encounterKey);
     }
 
-    internal static void ApplyRemoteUse(ulong senderId, string ancientId, string encounterKey)
+    internal static async Task ApplyRemoteResult(
+        ulong senderId, string ancientId, string encounterKey, uint deckIndex,
+        ModelId enchantmentId, MCEnchantmentLevel level, int amount)
     {
         AncientEventModel? ancient = RunManager.Instance.EventSynchronizer.Events
             .OfType<AncientEventModel>()
-            .FirstOrDefault(candidate =>
-                candidate.Owner?.NetId == senderId &&
+            .FirstOrDefault(candidate => candidate.Owner?.NetId == senderId &&
                 string.Equals(candidate.Id.ToString(), ancientId, StringComparison.Ordinal));
-        if (ancient is null ||
-            ancient.Owner is not { } player ||
+        if (ancient?.Owner is not { } player ||
             !TryCreateEncounterKey(ancient, out string expectedKey) ||
-            !string.Equals(expectedKey, encounterKey, StringComparison.Ordinal))
+            !string.Equals(expectedKey, encounterKey, StringComparison.Ordinal) ||
+            deckIndex >= player.Deck.Cards.Count)
         {
+            MainFile.Logger.Error($"[Enchant MP] Ancient remote result rejected: owner={senderId} encounter={encounterKey}.");
             return;
         }
 
-        TryApplyUse(player, encounterKey);
+        CardModel card = player.Deck.Cards[(int)deckIndex];
+        MCEnchantmentCandidate candidate = new(enchantmentId, level, amount, string.Empty, string.Empty, string.Empty);
+        bool applied = await EnchantController.TryApplyCardEnchant(
+            card, candidate,
+            () => CanEnchant(ancient),
+            () => CommitEnchant(ancient),
+            () => EnchantEntranceAdapter.ApplyAncientEnchantSuccess(player),
+            playLocalFeedback: false);
+        MainFile.Logger.Info($"[Enchant MP] Ancient owner={senderId} commit={applied} heal={applied}.");
     }
 
     internal static bool TryCreateEncounterKey(AncientEventModel ancient, out string encounterKey)

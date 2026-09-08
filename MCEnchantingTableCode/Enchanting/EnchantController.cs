@@ -24,20 +24,22 @@ internal static class EnchantController
         MCEnchantmentCandidate candidate,
         Func<bool>? validateOpportunity = null,
         Func<Task<bool>>? commitOpportunity = null,
-        Func<Task>? afterEnchantApplied = null)
+        Func<Task>? afterEnchantApplied = null,
+        bool playLocalFeedback = true)
     {
         try
         {
-            EnchantmentModel canonical =
-                ModelDb.GetById<EnchantmentModel>(candidate.EnchantmentModelId);
-            if (!canonical.CanEnchant(card))
+            if (!MCEnchantmentConfig.ValidateCandidate(card, candidate, out string rejectionReason))
             {
                 MainFile.Logger.Warn(
                     $"Enchant confirmation rejected: card={card.Id}, " +
                     $"enchantment={candidate.EnchantmentModelId}, amount={candidate.Amount}. " +
-                    "CanEnchant returned false.");
+                    rejectionReason);
                 return false;
             }
+
+            EnchantmentModel canonical =
+                ModelDb.GetById<EnchantmentModel>(candidate.EnchantmentModelId);
 
             if (validateOpportunity is not null && !validateOpportunity())
             {
@@ -83,8 +85,11 @@ internal static class EnchantController
                 }
             }
 
-            PlayEnchantSuccessVfx(card);
-            PlayEnchantSuccessSound();
+            if (playLocalFeedback)
+            {
+                PlayEnchantSuccessVfx(card);
+                PlayEnchantSuccessSound();
+            }
             return true;
         }
         catch (Exception exception)

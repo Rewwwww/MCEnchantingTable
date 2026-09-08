@@ -5,16 +5,19 @@ using MCEnchantingTable.MCEnchantingTableCode.Enchanting;
 using MCEnchantingTable.MCEnchantingTableCode.Models;
 using MegaCrit.Sts2.Core.Assets;
 using MegaCrit.Sts2.Core.CardSelection;
+using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Nodes.GodotExtensions;
 using MegaCrit.Sts2.Core.Nodes.Screens.CardSelection;
 using MegaCrit.Sts2.Core.Nodes.Screens.Overlays;
+using MegaCrit.Sts2.Core.Runs;
 
 namespace MCEnchantingTable.MCEnchantingTableCode.UI.Enchant;
 
@@ -35,7 +38,7 @@ internal sealed partial class EnchantScreen : Control, IOverlayScreen
     private readonly Func<bool>? _validateOpportunity;
     private readonly Func<Task<bool>>? _commitOpportunity;
     private readonly Func<Task>? _afterEnchantApplied;
-    private readonly TaskCompletionSource<bool> _completionSource = new();
+    private readonly TaskCompletionSource<EnchantChoiceResult> _completionSource = new();
     private Control _bookRoot = null!;
     private EnchantCardSlot _cardSlot = null!;
     private NBackButton _backButton = null!;
@@ -75,9 +78,22 @@ internal sealed partial class EnchantScreen : Control, IOverlayScreen
         Func<Task<bool>>? commitOpportunity = null,
         Func<Task>? afterEnchantApplied = null)
     {
-        if (NOverlayStack.Instance is null)
+        return (await ShowChoice(player, session, validateOpportunity, commitOpportunity, afterEnchantApplied)).Success;
+    }
+
+    internal static async Task<EnchantChoiceResult> ShowChoice(
+        Player player,
+        EnchantSession session,
+        Func<bool>? validateOpportunity = null,
+        Func<Task<bool>>? commitOpportunity = null,
+        Func<Task>? afterEnchantApplied = null)
+    {
+        if (!LocalContext.IsMe(player) ||
+            RunManager.Instance.NetService.Type == NetGameType.Replay ||
+            NOverlayStack.Instance is null)
         {
-            return false;
+            MainFile.Logger.Warn($"[Enchant MP] EnchantScreen.Show blocked for non-local owner {player.NetId}.");
+            return EnchantChoiceResult.Cancelled;
         }
 
         EnchantScreen screen = new(
@@ -104,7 +120,7 @@ internal sealed partial class EnchantScreen : Control, IOverlayScreen
 
     public override void _ExitTree()
     {
-        _completionSource.TrySetResult(false);
+        _completionSource.TrySetResult(EnchantChoiceResult.Cancelled);
         base._ExitTree();
     }
 
@@ -264,7 +280,7 @@ internal sealed partial class EnchantScreen : Control, IOverlayScreen
         _selectedCandidate = null;
         _cardSlot.ClearCard();
         ClearCandidates();
-        _completionSource.TrySetResult(false);
+        _completionSource.TrySetResult(EnchantChoiceResult.Cancelled);
         NOverlayStack.Instance?.Remove(this);
     }
 
@@ -352,7 +368,12 @@ internal sealed partial class EnchantScreen : Control, IOverlayScreen
         }
 
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        _completionSource.TrySetResult(true);
+        _completionSource.TrySetResult(new EnchantChoiceResult(
+            true,
+            NetDeckCard.FromModel(card).DeckIndex,
+            candidate.EnchantmentModelId,
+            candidate.Level,
+            candidate.Amount));
         NOverlayStack.Instance?.Remove(this);
     }
 

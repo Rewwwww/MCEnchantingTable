@@ -4,6 +4,7 @@ using BaseLib.Patches.UI;
 using BaseLib.Utils;
 using Godot;
 using MCEnchantingTable.MCEnchantingTableCode.Assets;
+using MCEnchantingTable.MCEnchantingTableCode.Config;
 using MCEnchantingTable.MCEnchantingTableCode.Rules;
 using MCEnchantingTable.MCEnchantingTableCode.Rewards;
 using MCEnchantingTable.MCEnchantingTableCode.UI;
@@ -126,6 +127,7 @@ public sealed class StrangeBook : CustomRelicModel, ICustomUiModel
     [SavedProperty] public int EliteBookRewardAmount { get; private set; } = BookRulesSnapshot.Defaults.EliteBookRewardAmount;
     [SavedProperty] public int BossBookRewardAmount { get; private set; } = BookRulesSnapshot.Defaults.BossBookRewardAmount;
     [SavedProperty] public bool RemainderCompensation { get; private set; } = BookRulesSnapshot.Defaults.RemainderCompensation;
+    [SavedProperty] public string SessionGameplayConfigJson { get; private set; } = string.Empty;
 
     public BookRulesSnapshot Rules => !RunManager.Instance.NetService.Type.IsMultiplayer()
         ? BookRulesSnapshot.FromGlobalSettings()
@@ -149,6 +151,12 @@ public sealed class StrangeBook : CustomRelicModel, ICustomUiModel
         BossBookRewardAmount = snapshot.BossBookRewardAmount;
         RemainderCompensation = snapshot.RemainderCompensation;
         ProgressDisplayChanged?.Invoke();
+    }
+
+    public void ApplyGameplayConfigSnapshot(string json)
+    {
+        AssertMutable();
+        SessionGameplayConfigJson = json;
     }
 
     public void CreateCustomUi(Control toAdd)

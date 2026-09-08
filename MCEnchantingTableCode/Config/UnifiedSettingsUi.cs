@@ -63,18 +63,18 @@ internal static class UnifiedSettingsUi
         foreach (string name in new[] { nameof(BookGainSettings.Act1NormalCombatsPerReward), nameof(BookGainSettings.Act2NormalCombatsPerReward), nameof(BookGainSettings.Act3NormalCombatsPerReward), nameof(BookGainSettings.NormalCombatBookRewardAmount), nameof(BookGainSettings.EliteBookRewardAmount), nameof(BookGainSettings.BossBookRewardAmount) })
         {
             var property = typeof(BookGainSettings).GetProperty(name)!;
-            Number(settings, name.Contains("PerReward", StringComparison.Ordinal) ? progress : drops, Text(name), (int)property.GetValue(GameplaySettings.Current.BookGain)!,
+            Number(settings, name.Contains("PerReward", StringComparison.Ordinal) ? progress : drops, Text(name), (int)property.GetValue(GameplaySettings.LocalCurrent.BookGain)!,
                 name.Contains("PerReward", StringComparison.Ordinal) ? 1 : 0, 20, 1,
                 n => settings.Edit(c => property.SetValue(c.BookGain, (int)n)));
         }
-        Toggle(settings, drops, Text("remainder"), GameplaySettings.Current.BookGain.RemainderCompensation,
+        Toggle(settings, drops, Text("remainder"), GameplaySettings.LocalCurrent.BookGain.RemainderCompensation,
             b => settings.Edit(c => c.BookGain.RemainderCompensation = b));
 
         var candidates = Section(body, "candidates", Text("candidates"));
-        for (int bandIndex = 0; bandIndex < GameplaySettings.Current.CandidateGeneration.BookCountBands.Count; bandIndex++)
+        for (int bandIndex = 0; bandIndex < GameplaySettings.LocalCurrent.CandidateGeneration.BookCountBands.Count; bandIndex++)
         {
             int b = bandIndex;
-            var band = GameplaySettings.Current.CandidateGeneration.BookCountBands[b];
+            var band = GameplaySettings.LocalCurrent.CandidateGeneration.BookCountBands[b];
             string minBooks = band.MinBookCount.ToString(System.Globalization.CultureInfo.CurrentCulture);
             string bandTitle = band.MaxBookCount.HasValue
                 ? FormatText("band", ("Min", minBooks), ("Max", band.MaxBookCount.Value.ToString(System.Globalization.CultureInfo.CurrentCulture)))
@@ -82,7 +82,7 @@ internal static class UnifiedSettingsUi
             var bandBody = Section(candidates, "band:" + b, bandTitle, collapsed: true);
             if (band.MaxBookCount.HasValue)
                 Number(settings, bandBody, Text("upperBound"), band.MaxBookCount.Value, band.MinBookCount,
-                    GameplaySettings.Current.CandidateGeneration.BookCountBands[b + 1].MaxBookCount - 1 ?? 9999, 1,
+                    GameplaySettings.LocalCurrent.CandidateGeneration.BookCountBands[b + 1].MaxBookCount - 1 ?? 9999, 1,
                     n =>
                     {
                         settings.Edit(c =>
@@ -135,20 +135,20 @@ internal static class UnifiedSettingsUi
         foreach (string name in new[] { nameof(RepeatWeightSettings.SecondOccurrence), nameof(RepeatWeightSettings.ThirdAndLaterOccurrence) })
         {
             var property = typeof(RepeatWeightSettings).GetProperty(name)!;
-            Number(settings, repeatWeights, Text(name), (float)property.GetValue(GameplaySettings.Current.CandidateGeneration.RepeatWeights)!, 0, 1, 0.05,
+            Number(settings, repeatWeights, Text(name), (float)property.GetValue(GameplaySettings.LocalCurrent.CandidateGeneration.RepeatWeights)!, 0, 1, 0.05,
                 n => settings.Edit(c => property.SetValue(c.CandidateGeneration.RepeatWeights, (float)n)));
         }
 
         var enchantments = Section(body, "enchantments", Text("enchantments"));
-        for (int index = 0; index < GameplaySettings.Current.Enchantments.Count; index++)
+        for (int index = 0; index < GameplaySettings.LocalCurrent.Enchantments.Count; index++)
         {
             int i = index;
-            var enchantment = GameplaySettings.Current.Enchantments[i];
+            var enchantment = GameplaySettings.LocalCurrent.Enchantments[i];
             string title = new LocString("enchantments", enchantment.Id + ".title").GetFormattedText();
             var enchantBody = Section(enchantments, "enchant:" + enchantment.Id, title, collapsed: true);
             foreach (string level in GameplayConfigCodec.Levels)
             {
-                NativeSettingsTickbox enabled = new(() => GameplaySettings.Current.Enchantments[i].Levels[level].Enabled,
+                NativeSettingsTickbox enabled = new(() => GameplaySettings.LocalCurrent.Enchantments[i].Levels[level].Enabled,
                     value => settings.Edit(c => c.Enchantments[i].Levels[level].Enabled = value));
                 AddSetting(settings, enchantBody, FormatText("levelEnabled", ("Level", level)), enabled);
                 if (EnchantmentMetadata.UsesAmount(enchantment.Id))
@@ -164,9 +164,9 @@ internal static class UnifiedSettingsUi
         void Entrance(string key, Func<GameplayConfig, EntranceSettings> section)
         {
             Header(entrances, Text(key), 26);
-            Toggle(settings, entrances, Text(key + "Enabled"), section(GameplaySettings.Current).Enabled,
+            Toggle(settings, entrances, Text(key + "Enabled"), section(GameplaySettings.LocalCurrent).Enabled,
                 value => settings.Edit(c => section(c).Enabled = value));
-            Number(settings, entrances, Text("healPercent"), (double)section(GameplaySettings.Current).HealPercent, 0, 100, 1,
+            Number(settings, entrances, Text("healPercent"), (double)section(GameplaySettings.LocalCurrent).HealPercent, 0, 100, 1,
                 value => settings.Edit(c => section(c).HealPercent = (decimal)value));
         }
 

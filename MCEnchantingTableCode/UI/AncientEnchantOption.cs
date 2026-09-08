@@ -276,7 +276,7 @@ internal sealed partial class AncientEnchantOption : Button
         }
 
         _session.Configure(player, encounterKey);
-        bool confirmed = await EnchantScreen.Show(
+        EnchantChoiceResult result = await EnchantScreen.ShowChoice(
             player,
             _session,
             () => AncientEnchantController.CanEnchant(_ancient) &&
@@ -288,8 +288,9 @@ internal sealed partial class AncientEnchantOption : Button
                 return committed;
             },
             () => global::MCEnchantingTable.MCEnchantingTableCode.Compatibility.EnchantEntranceAdapter.ApplyAncientEnchantSuccess(player));
-        if (confirmed)
+        if (result.Success)
         {
+            AncientEnchantController.BroadcastResult(_ancient, result);
             _session.Clear();
         }
 

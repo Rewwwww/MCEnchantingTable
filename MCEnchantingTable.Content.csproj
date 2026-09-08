@@ -1,6 +1,6 @@
 <Project Sdk="Godot.NET.Sdk/4.5.1">
   <PropertyGroup>
-    <TargetFramework>net9.0</TargetFramework><AssemblyName>MCEnchantingTable.Content</AssemblyName><RootNamespace>MCEnchantingTable</RootNamespace><ImplicitUsings>true</ImplicitUsings><Nullable>enable</Nullable><AllowUnsafeBlocks>true</AllowUnsafeBlocks><NoWarn>$(NoWarn);MSB3270</NoWarn><GodotProjectDir>$(MSBuildProjectDirectory)</GodotProjectDir><GodotDisabledSourceGenerators>GodotPluginsInitializer</GodotDisabledSourceGenerators>
+    <TargetFramework>net9.0</TargetFramework><AssemblyName>MCEnchantingTable.Content</AssemblyName><RootNamespace>MCEnchantingTable</RootNamespace><Version>0.1.4</Version><AssemblyVersion>0.1.4.0</AssemblyVersion><FileVersion>0.1.4.0</FileVersion><InformationalVersion>0.1.4</InformationalVersion><ImplicitUsings>true</ImplicitUsings><Nullable>enable</Nullable><AllowUnsafeBlocks>true</AllowUnsafeBlocks><NoWarn>$(NoWarn);MSB3270</NoWarn><GodotProjectDir>$(MSBuildProjectDirectory)</GodotProjectDir><GodotDisabledSourceGenerators>GodotPluginsInitializer</GodotDisabledSourceGenerators>
     <StS2Target Condition="'$(StS2Target)' == ''">Release</StS2Target>
     <BetaSts2DataDir Condition="'$(BetaSts2DataDir)' == ''">$(MSBuildProjectDirectory)\..\StS2_Decompiled\.godot\mono\temp\bin\Debug</BetaSts2DataDir>
     <ReleaseSts2DataDir Condition="'$(ReleaseSts2DataDir)' == ''">$(SharedGameDataDir)</ReleaseSts2DataDir>

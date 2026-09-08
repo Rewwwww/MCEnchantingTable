@@ -46,6 +46,10 @@ internal static class RestSiteEnchantMultiplayer
         MainFile.Logger.Info($"[Enchant MP] Owner={player.NetId} branch=LocalChooser " +
             $"choiceId={choiceId} success={result.Success} deckIndex={result.DeckIndex} enchantment={result.EnchantmentModelId} " +
             $"level={result.Level} amount={result.Amount}.");
+        if (result.Success)
+            MainFile.Logger.Info($"[Enchant Amount MP] ProtocolVersion={EnchantmentAmountProtocol.Version} " +
+                $"player={player.NetId} deckIndex={result.DeckIndex} enchantment={result.EnchantmentModelId} " +
+                $"amountBeforeChoiceSerialize={result.Amount}.");
         CustomTargetedMessageWrapper.Send(new RestSiteEnchantChoiceMessage
         {
             EncounterKey = encounterKey,
@@ -66,6 +70,10 @@ internal static class RestSiteEnchantMultiplayer
         MainFile.Logger.Info($"[Enchant MP] Owner={senderId} received success={result.Success} " +
             $"choiceId={choiceId} deckIndex={result.DeckIndex} enchantment={result.EnchantmentModelId} " +
             $"level={result.Level} amount={result.Amount}.");
+        if (result.Success)
+            MainFile.Logger.Info($"[Enchant Amount MP] ProtocolVersion={EnchantmentAmountProtocol.Version} " +
+                $"player={senderId} deckIndex={result.DeckIndex} enchantment={result.EnchantmentModelId} " +
+                $"amountAfterChoiceDeserialize={result.Amount}.");
         if (Waiters.Remove(key, out TaskCompletionSource<EnchantChoiceResult>? waiter))
         {
             waiter.TrySetResult(result);

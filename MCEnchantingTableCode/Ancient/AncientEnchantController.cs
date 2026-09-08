@@ -47,6 +47,9 @@ internal static class AncientEnchantController
             Amount = result.Amount,
             LocationValue = player.RunState.RunLocation,
         });
+        MainFile.Logger.Info($"[Enchant Amount MP] ProtocolVersion={EnchantmentAmountProtocol.Version} " +
+            $"player={player.NetId} deckIndex={result.DeckIndex} enchantment={result.EnchantmentModelId} " +
+            $"amountBeforeChoiceSerialize={result.Amount} entrance=Ancient.");
     }
 
     public static bool CanEnchant(AncientEventModel ancient)
@@ -92,6 +95,9 @@ internal static class AncientEnchantController
 
         CardModel card = player.Deck.Cards[(int)deckIndex];
         MCEnchantmentCandidate candidate = new(enchantmentId, level, amount, string.Empty, string.Empty, string.Empty);
+        MainFile.Logger.Info($"[Enchant Amount MP] ProtocolVersion={EnchantmentAmountProtocol.Version} " +
+            $"player={senderId} deckIndex={deckIndex} enchantment={enchantmentId} " +
+            $"amountAfterChoiceDeserialize={amount} entrance=Ancient.");
         bool applied = await EnchantController.TryApplyCardEnchant(
             card, candidate,
             () => CanEnchant(ancient),

@@ -4,6 +4,7 @@ using MCEnchantingTable.MCEnchantingTableCode.Config;
 using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Modding;
+using MCEnchantingTable.MCEnchantingTableCode.Networking;
 
 namespace MCEnchantingTable.MCEnchantingTableCode;
 
@@ -34,6 +35,7 @@ public partial class MainFile : Node
         Harmony harmony = new(ModId);
 
         harmony.PatchAll(Assembly.GetExecutingAssembly());
+        EnchantmentAmountProtocol.ValidateInstallation();
         Logger.Info("MCEnchantingTable Content initialized from " + Assembly.GetExecutingAssembly().Location);
     }
 }

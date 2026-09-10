@@ -1,7 +1,6 @@
 using System.Reflection;
 using System.Reflection.Emit;
 using HarmonyLib;
-using MegaCrit.Sts2.Core.Modding;
 using MegaCrit.Sts2.Core.Multiplayer.Serialization;
 using MegaCrit.Sts2.Core.Saves.Runs;
 
@@ -136,30 +135,5 @@ internal static class SerializableEnchantmentDeserializePatch
         MainFile.Logger.Debug(
             $"[Enchant Amount MP] ProtocolVersion={EnchantmentAmountProtocol.Version} " +
             $"enchantment={__instance.Id} amountAfterDeserialize={__instance.Amount}.");
-    }
-}
-
-/// <summary>
-/// Adds the explicit protocol revision to the game's existing gameplay-mod handshake identity.
-/// The native JoinFlow rejects differing entries before a run starts.
-/// </summary>
-[HarmonyPatch(typeof(ModManager), nameof(ModManager.GetGameplayRelevantModNameList))]
-internal static class EnchantMultiplayerProtocolIdentityPatch
-{
-    [HarmonyPostfix]
-    private static void AddProtocolIdentity(ref List<string>? __result)
-    {
-        if (__result is null) return;
-        for (int index = 0; index < __result.Count; index++)
-        {
-            string identity = __result[index];
-            if (!identity.StartsWith(MainFile.ModId + "-", StringComparison.Ordinal) ||
-                identity.Contains("-protocol", StringComparison.Ordinal))
-                continue;
-
-            __result[index] = $"{identity}-protocol{EnchantmentAmountProtocol.Version}";
-            MainFile.Logger.Debug($"[Enchant Amount MP] Handshake identity={__result[index]}.");
-            return;
-        }
     }
 }

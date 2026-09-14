@@ -22,7 +22,7 @@ The BaseLib 3.4.5 package is common to both builds. Only this installed API has 
 | RNG | `Rng(uint, int)`; uint seed | `Rng(ulong)`; ulong seed | Existing RngCompat folding/native constructors retained |
 | UI/localization | BaseLib raw MegaRichText labels, Godot controls, LocString, NGenericPopup/NModalContainer | Same referenced signatures | Existing settings scroll surface; shared eng/zhs resources |
 
-Original sources: sibling `StS2_Decompiled_Release/src/Core` and `StS2_Decompiled/src/Core`. BaseLib signatures were checked against the installed 3.4.5 DLL XML and its read-only decompilation in the system temp directory.
+Original sources: sibling `Game_Resources/StS2_Decompiled_Stable_v0.107/src/Core` and `Game_Resources/StS2_Decompiled_Beta_v0.111/src/Core`. BaseLib signatures were checked against the installed 3.4.5 DLL XML and its read-only decompilation in the system temp directory.
 
 ## Schema and defaults
 

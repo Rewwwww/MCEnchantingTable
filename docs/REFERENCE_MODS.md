@@ -4,7 +4,7 @@
 
 ## 1. 调查方法与证据边界
 
-- `ModA`、当前 `ModB`、`ModC` 的发布目录是 binary-only；`ModA_Source`、`ModC_Source`、`ModD_Source` 提供可读源码参考。目录名只是索引，必须以当前 manifest 重新识别内容。
+- `YuWanCard`、`CampfireTrade`、`HextechRunes` 的发布目录是 binary-only；`YuWanCard_Source`、`HextechRunes_Source`、`DrawAndGuessMod_Source` 提供可读源码参考。必须以各 Mod 当前 manifest 识别内容。
 - 本轮使用 ILSpy 9.1 命令行版对 DLL 做只读反编译。反编译输出位于系统临时目录，没有写回 Reference Mod 原目录。
 - 反编译结果仅用于确认类型、方法、调用关系和资源路径；它不是原作者源码，不应复制大段反编译代码。
 - 对带版本变体的 Mod，优先分析 `lib\0.111.0`，因为当前主要目标是 Beta `0.111.x`。
@@ -13,7 +13,7 @@
 
 证据优先级固定为：
 
-1. 当前 Beta 反编译源码 `StS2_Decompiled`；
+1. 当前 Beta 反编译源码 `Game_Resources\StS2_Decompiled_Beta_v0.111`；
 2. 当前实际使用的 BaseLib 3.4.5；
 3. 本文列出的 Reference Mod 实现；
 4. 新设计的兼容层。
@@ -22,18 +22,18 @@
 
 | 目录 | Mod | 版本 / 目标 | BaseLib | 当前 Beta 兼容性 | 最有价值的参考 |
 | --- | --- | --- | --- | --- | --- |
-| `References\ModA` | 猪猪 (`YuWanCard`) | `v0.5.12`; 有 `0.111.0` DLL | manifest 未声明 | High（版本接近，但自带大型框架） | Ancient/Event、SavedProperty 扩展、复杂目录组织 |
-| `References\ModB` | CampfireTrade (`CampfireTrade`) | `v0.1.1`; min `0.107.0` | `>= 3.3.8` | Medium | 精简 RestSiteOption、原版选牌 Screen、PlayerChoiceSynchronizer |
-| `References\ModC` | 海克斯符文 (`HextechRunes`) | `0.9.1`; 有 `0.111.0` DLL | manifest 未声明 | High（版本接近，但主要用自有 Harmony 框架） | 多选 Screen、Reward 保存恢复、SavedProperty、多人数值选择 |
-| `References\ModD_Source` | 你画瓦猜 (`DrawAndGuessMod`) | `0.9.0`; min `0.111.0` | 不使用 BaseLib；依赖 RitsuLib `0.5.12` | High（源码/0.111） | Neow 独立 Side Button、自定义 Screen、复杂多人绘图 |
+| `References\YuWanCard` | 猪猪 (`YuWanCard`) | `v0.5.12`; 有 `0.111.0` DLL | manifest 未声明 | High（版本接近，但自带大型框架） | Ancient/Event、SavedProperty 扩展、复杂目录组织 |
+| `References\CampfireTrade` | CampfireTrade | `v0.1.1`; min `0.107.0` | `>= 3.3.8` | Medium | 精简 RestSiteOption、原版选牌 Screen、PlayerChoiceSynchronizer |
+| `References\HextechRunes` | 海克斯符文 (`HextechRunes`) | `0.9.1`; 有 `0.111.0` DLL | manifest 未声明 | High（版本接近，但主要用自有 Harmony 框架） | 多选 Screen、Reward 保存恢复、SavedProperty、多人数值选择 |
+| `References\DrawAndGuessMod_Source` | 你画瓦猜 (`DrawAndGuessMod`) | `0.9.0`; min `0.111.0` | 不使用 BaseLib；依赖 RitsuLib `0.5.12` | High（源码/0.111） | Neow 独立 Side Button、自定义 Screen、复杂多人绘图 |
 
 “High”只表示该包提供了与当前 Beta 接近的二进制变体，不表示其私有框架或反射 Patch 可以直接移植。
 
-## 3. ModA — 猪猪 / YuWanCard
+## 3. 猪猪 / YuWanCard
 
 ### 基础信息
 
-- 路径：`References\ModA`
+- 路径：`References\YuWanCard`；源码参考为 `References\YuWanCard_Source`
 - ID：`YuWanCard`
 - 名称：`猪猪`
 - 作者：`一条鱼丸_`
@@ -102,20 +102,20 @@
 - Ancient 独立按钮；
 - 将私有 `YuWanCard.Core` 框架复制进本项目。
 
-## 4. ModB — CampfireTrade（已替换）
+## 4. CampfireTrade
 
-> `References\ModB` 已在 2026-08-23 被替换。此前记录的 `STS2Trade v1.0.1rs`、`TradeSynchronizer`、`NTradeScreen` 和自定义 Trade Message 等结论全部失效，不得再以旧 ModB 路径引用。
+> `References\CampfireTrade` 已在 2026-08-23 替换此前占用该参考位的 STS2Trade。此前记录的 `STS2Trade v1.0.1rs`、`TradeSynchronizer`、`NTradeScreen` 和自定义 Trade Message 等结论全部失效，不得再作为当前 CampfireTrade 的证据。
 
 ### 基础信息
 
-- 路径：`References\ModB`
+- 路径：`References\CampfireTrade`
 - ID / 名称：`CampfireTrade`
 - 作者：`Sterdo`
 - 版本：`v0.1.1`
 - `min_game_version`：`0.107.0`
 - BaseLib：manifest 明确依赖 `BaseLib >= 3.3.8`
-- Source：当前没有对应 `ModB_Source`，仍是 DLL/PCK/manifest 的 Binary-only reference。
-- 评级：**Medium**。仍以 `0.107.0` 为最低游戏版本，但 BaseLib 版本和代码结构比旧 ModB 更接近当前项目；精确 API 仍须核对 Beta 0.111/BaseLib 3.4.5。
+- Source：当前没有对应 `CampfireTrade_Source`，仍是 DLL/PCK/manifest 的 Binary-only reference。
+- 评级：**Medium**。仍以 `0.107.0` 为最低游戏版本，但 BaseLib 版本和代码结构比此前的 STS2Trade 参考更接近当前项目；精确 API 仍须核对 Beta 0.111/BaseLib 3.4.5。
 
 ### 初始化、Config 与 Localization
 
@@ -130,14 +130,14 @@
 - `CampfireTrade.CampfireTradeCode.Trading.TradeFlow` 使用 `PlayerChoiceSynchronizer` 同步目标玩家、卡牌 index 列表和接受/拒绝结果。
 - 选牌直接复用原版 `NDeckCardSelectScreen` / `NOverlayStack`；交易请求使用 `NTradeRequestPopup` / `TradeRequestPopupController` 和原版 generic popup 资产。
 
-这是三个参考中 **Rest Site 自定义按钮和多人自定义 Screen 最直接的案例**。移植前仍须用当前 `StS2_Decompiled` 核对 `RestSiteOption.Generate`、`NTargetManager`、overlay parent 和 choice 同步签名。
+这是三个参考中 **Rest Site 自定义按钮和多人自定义 Screen 最直接的案例**。移植前仍须用当前 `StS2_Decompiled_Beta_v0.111` 核对 `RestSiteOption.Generate`、`NTargetManager`、overlay parent 和 choice 同步签名。
 
 ### Multiplayer
 
-- 当前 ModB 没有发现自定义 `INetMessage`；核心流程以连续的 `PlayerChoiceSynchronizer.ReserveChoiceId`、`SyncLocalChoice`、`WaitForRemoteChoice` 完成。
-- 与旧 ModB 的“自定义 TradeSynchronizer + 多种 Message”相比，当前版本更精简，更适合参考一次性目标/卡牌/确认选择；旧版本更适合长生命周期报价会话，但它已不再位于 References，不能继续作为当前 ModB 证据。
+- 当前 CampfireTrade 没有发现自定义 `INetMessage`；核心流程以连续的 `PlayerChoiceSynchronizer.ReserveChoiceId`、`SyncLocalChoice`、`WaitForRemoteChoice` 完成。
+- 与此前 STS2Trade 的“自定义 TradeSynchronizer + 多种 Message”相比，CampfireTrade 更精简，更适合参考一次性目标/卡牌/确认选择；此前实现已不再位于 References，不能继续作为当前证据。
 
-Phase 2D 采用当前 ModB 的 `AddTradeRestSiteOptionPatch` 最小模式：Postfix `RestSiteOption.Generate(Player)`，按唯一 `OptionId` 防重复并追加自定义 `RestSiteOption`。没有复制其交易弹窗、选牌或业务逻辑；火堆选择继续由原版 `RestSiteSynchronizer` 处理。
+Phase 2D 采用 CampfireTrade 的 `AddTradeRestSiteOptionPatch` 最小模式：Postfix `RestSiteOption.Generate(Player)`，按唯一 `OptionId` 防重复并追加自定义 `RestSiteOption`。没有复制其交易弹窗、选牌或业务逻辑；火堆选择继续由原版 `RestSiteSynchronizer` 处理。
 
 ### Reward / Save / Relic UI / Ancient
 
@@ -161,11 +161,11 @@ Phase 2D 采用当前 ModB 的 `AddTradeRestSiteOptionPatch` 最小模式：Post
 - StrangeBook Progress Overlay；
 - 当前 Beta 的权威端/RNG 结论。
 
-## 5. ModC — 海克斯符文 / HextechRunes
+## 5. 海克斯符文 / HextechRunes
 
 ### 基础信息
 
-- 路径：`References\ModC`
+- 路径：`References\HextechRunes`；源码参考为 `References\HextechRunes_Source`
 - ID / 名称：`HextechRunes` / `海克斯符文`
 - 作者：`Natsuki`
 - 版本：`0.9.1`
@@ -223,11 +223,11 @@ Phase 2D 采用当前 ModB 的 `AddTradeRestSiteOptionPatch` 最小模式：Post
 - Ancient 独立按钮；
 - 将复杂反射、缓存注入或 RNG 算法原样迁移。
 
-## 6. ModD — 你画瓦猜 / DrawAndGuessMod
+## 6. 你画瓦猜 / DrawAndGuessMod
 
 ### 基础信息
 
-- 路径：`References\ModD`；源码参考为 `References\ModD_Source`
+- 路径：`References\DrawAndGuessMod`；源码参考为 `References\DrawAndGuessMod_Source`
 - ID：`DrawAndGuessMod`
 - 名称：`你画瓦猜 / Draw & Guess`
 - 作者：`QingTian`
@@ -274,22 +274,22 @@ Phase 2C 采用其“Patch `SetEvent` + layout 独立子按钮 + 不进入 Event
 
 ## 8. Future Enchant UI / Ancient / Rest Site 索引
 
-- 选一张卡：`HextechRunes.StokeRestSiteOption.OnSelect()`；当前 ModB 的 `TradeFlow` 直接复用 `NDeckCardSelectScreen`。
+- 选一张卡：`HextechRunes.StokeRestSiteOption.OnSelect()`；CampfireTrade 的 `TradeFlow` 直接复用 `NDeckCardSelectScreen`。
 - 多候选 Screen：`HextechRuneSelectionScreen`。
-- 多人 UI 选择同步：`HextechRuneSelectionCoordinator.SelectRuneMultiplayer()`；较小的多阶段协议参考当前 ModB `TradeFlow`。
-- Ancient 独立 side button：ModD `NeowRunSettingsPatch` + `NeowSettingsBadge`。
-- UI 挂载/销毁：ModD `NeowRunSettingsScreen` / `NModalContainer`，以及当前 ModB 的 popup controller。
+- 多人 UI 选择同步：`HextechRuneSelectionCoordinator.SelectRuneMultiplayer()`；较小的多阶段协议参考 CampfireTrade `TradeFlow`。
+- Ancient 独立 side button：DrawAndGuessMod `NeowRunSettingsPatch` + `NeowSettingsBadge`。
+- UI 挂载/销毁：DrawAndGuessMod `NeowRunSettingsScreen` / `NModalContainer`，以及 CampfireTrade 的 popup controller。
 - Ancient/EventOption：`YuWanCard.Patches.StartingAncientOptionsPatch`。
-- Ancient 独立按钮：ModD 已提供 Neow side-action 案例，但开放时机仍以当前 Beta `NAncientEventLayout` 调查为准。
-- Rest Site 注入：ModB `AddTradeOptionPatch` 最直接；卡牌选择动作参考 ModC `StokeRestSiteOption`。
+- Ancient 独立按钮：DrawAndGuessMod 已提供 Neow side-action 案例，但开放时机仍以当前 Beta `NAncientEventLayout` 调查为准。
+- Rest Site 注入：CampfireTrade `AddTradeOptionPatch` 最直接；卡牌选择动作参考 HextechRunes `StokeRestSiteOption`。
 
 ## 9. Missing Mod / Save Dependency 结论
 
 当前参考集合中没有发现能真正解决以下问题的机制：**当该 Mod 自身完全未加载时，在 Continue/FadeOut 前识别旧 Run 对自己的依赖并阻止加载。**
 
 - 搜索未发现 `RequiredMod`、`MissingMod`、完整的 save dependency metadata 或 safe-uninstall 入口。
-- ModA/ModC 的保存缓存和未知 SavedProperty 兼容代码只有在它们自己的程序集已加载时才能运行。
-- ModC 的 reward restore/safety hooks 同样不能在 Mod 缺失时保护自己的自定义 Reward。
+- YuWanCard/HextechRunes 的保存缓存和未知 SavedProperty 兼容代码只有在它们自己的程序集已加载时才能运行。
+- HextechRunes 的 reward restore/safety hooks 同样不能在 Mod 缺失时保护自己的自定义 Reward。
 - 因此这些实现不能解决 MCEnchantingTable 当前的根本问题；正确方向仍是 Beta/BaseLib 通用 Required Mods 预验证，或未来在 Mod 仍启用时执行完整 Safe Uninstall。
 
 ## 10. 后续使用规则

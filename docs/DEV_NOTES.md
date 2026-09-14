@@ -65,7 +65,17 @@ D:\AAAPKBC\Apps\Steam\steamapps\common\Slay the Spire 2
 ## 反编译游戏源码
 
 ```text
-D:\AAAPKBC\Files\Mods\StS2\StS2_Decompiled
+Game resources root:
+D:\AAAPKBC\Files\Mods\StS2\Game_Resources
+
+Current Beta source:
+StS2_Decompiled_Beta_v0.111
+
+Current Stable source:
+StS2_Decompiled_Stable_v0.107
+
+Reference mods root:
+D:\AAAPKBC\Files\Mods\StS2\References
 ```
 
 这是通过 GDRE Tools 得到的原版游戏反编译参考。
@@ -223,7 +233,8 @@ Workshop发布包
 先搜索：
 
 ```text
-D:\AAAPKBC\Files\Mods\StS2\StS2_Decompiled
+D:\AAAPKBC\Files\Mods\StS2\Game_Resources\StS2_Decompiled_Beta_v0.111
+D:\AAAPKBC\Files\Mods\StS2\Game_Resources\StS2_Decompiled_Stable_v0.107
 ```
 
 以及项目当前依赖。
@@ -685,10 +696,9 @@ initial-working-template
 
 每次只建立一个可测试的最小闭环。
 
-当前开发、编译、反编译参考和实机测试环境均为《Slay the Spire 2》Beta 分支。
-当前反编译源码 StS2_Decompiled 对应当前安装的 Beta 游戏版本。
-当前 Mod 首要开发目标为 Beta 分支。
-正式版兼容属于发布前兼容目标；在进行正式版兼容时，应单独获取对应正式版程序集与反编译源码，不应假设 Beta API 与 Stable API 完全一致。
+当前开发、编译、反编译参考和实机测试同时覆盖《Slay the Spire 2》Beta 与 Stable 分支。
+当前 Beta 源码为 `Game_Resources\StS2_Decompiled_Beta_v0.111`，当前 Stable 源码为 `Game_Resources\StS2_Decompiled_Stable_v0.107`。
+两个版本必须分别核对程序集与反编译源码，不应假设 Beta API 与 Stable API 完全一致。
 
 ---
 
@@ -753,7 +763,7 @@ Phase 2B 使用 BaseLib 3.4.5 的 `ICustomUiModel.CreateCustomUi(Control)` 为 `
 - 当前三个包均为 Binary-only reference；DLL 反编译结果不是原作者源码，只供 API/架构调查，不复制大段代码。
 - DLL 优先使用非交互式 .NET metadata/decompiler；PCK 只用于 scene、UI、localization、texture 和资源目录结构。
 - PCK/GDRE 失败不阻断调查。本轮 GDRE Tools 发生 native access violation 后已停止，不把它归类为 MCEnchantingTable build failure，也不据此推断 Godot 4.5.1 或本项目 PCK Export 失效。
-- Reference Mod 是实现案例，不是 API authority。所有 API 先对照当前 `StS2_Decompiled`，所有 BaseLib 行为先对照当前实际使用的 BaseLib 3.4.5。
+- Reference Mod 是实现案例，不是 API authority。Beta API 先对照当前 `StS2_Decompiled_Beta_v0.111`，Stable API 先对照当前 `StS2_Decompiled_Stable_v0.107`，所有 BaseLib 行为先对照当前实际使用的 BaseLib 3.4.5。
 - 旧 Beta、旧 BaseLib、私有 framework、反射 Patch 和兼容 fork 只能参考设计模式，不能直接复制签名。
 - 采用任何非平凡实现前必须检查生命周期、保存格式、多人权威端/RNG、许可证和当前项目是否已有更小的 BaseLib 路线。
 - 有价值的类和调查限制持续记录到 `docs/REFERENCE_MODS.md`。
@@ -792,7 +802,7 @@ StrangeBook BigIcon 为 256×256 透明 PNG，PackedIcon 为独立的约 85×85 
 
 # 26. Phase 2D Rest Site Option
 
-当前 Beta `RestSiteOption.Generate(Player)` 固定生成 Heal、Smith，多人时再生成 Mend，随后调用 `Hook.ModifyRestSiteOptions`。Phase 2D 使用 Generate Postfix 追加 `EnchantRestSiteOption`，并按 `OptionId` 防重复。当前 ModB `CampfireTrade.AddTradeRestSiteOptionPatch` 使用相同的 Generate Postfix 模式，是本轮 Reference Mod 参考；实际 API 与同步结论以 Beta 反编译源码为准。
+当前 Beta `RestSiteOption.Generate(Player)` 固定生成 Heal、Smith，多人时再生成 Mend，随后调用 `Hook.ModifyRestSiteOptions`。Phase 2D 使用 Generate Postfix 追加 `EnchantRestSiteOption`，并按 `OptionId` 防重复。`CampfireTrade.AddTradeRestSiteOptionPatch` 使用相同的 Generate Postfix 模式，是本轮 Reference Mod 参考；实际 API 与同步结论以 Beta 反编译源码为准。
 
 `NRestSiteRoom.UpdateRestSiteOptions()` 会为列表中的每个 option 调用 `NRestSiteButton.Create(option)`，因此自定义选项自动获得原版按钮场景、焦点导航、hover description、动画和 controller 支持。禁止为 Phase 2D 修改 `NRestSiteRoom` 场景或创建独立 TextureRect 按钮。
 

@@ -2,8 +2,8 @@
   <PropertyGroup>
     <TargetFramework>net9.0</TargetFramework><AssemblyName>MCEnchantingTable.Content</AssemblyName><RootNamespace>MCEnchantingTable</RootNamespace><Version>0.1.5</Version><AssemblyVersion>0.1.5.0</AssemblyVersion><FileVersion>0.1.5.0</FileVersion><InformationalVersion>0.1.5</InformationalVersion><ImplicitUsings>true</ImplicitUsings><Nullable>enable</Nullable><AllowUnsafeBlocks>true</AllowUnsafeBlocks><NoWarn>$(NoWarn);MSB3270</NoWarn><GodotProjectDir>$(MSBuildProjectDirectory)</GodotProjectDir><GodotDisabledSourceGenerators>GodotPluginsInitializer</GodotDisabledSourceGenerators>
     <StS2Target Condition="'$(StS2Target)' == ''">Release</StS2Target>
-    <BetaSts2DataDir Condition="'$(BetaSts2DataDir)' == ''">$(MSBuildProjectDirectory)\..\StS2_Decompiled\.godot\mono\temp\bin\Debug</BetaSts2DataDir>
-    <ReleaseSts2DataDir Condition="'$(ReleaseSts2DataDir)' == ''">$(SharedGameDataDir)</ReleaseSts2DataDir>
+    <BetaSts2DataDir Condition="'$(BetaSts2DataDir)' == ''">$(MSBuildProjectDirectory)\..\Game_Resources\StS2_Decompiled_Beta_v0.111\.godot\mono\temp\bin\Debug</BetaSts2DataDir>
+    <ReleaseSts2DataDir Condition="'$(ReleaseSts2DataDir)' == ''">$(MSBuildProjectDirectory)\..\Game_Resources\StS2_Decompiled_Stable_v0.107\.godot\mono\temp\bin\Debug</ReleaseSts2DataDir>
     <SharedGameDataDir Condition="'$(SharedGameDataDir)' == ''">D:\AAAPKBC\Apps\Steam\steamapps\common\Slay the Spire 2\data_sts2_windows_x86_64</SharedGameDataDir>
   </PropertyGroup>
   <PropertyGroup Condition="'$(StS2Target)' == 'Beta'"><Sts2ReferenceDir>$(BetaSts2DataDir)</Sts2ReferenceDir><DefineConstants>$(DefineConstants);STS2_BETA</DefineConstants><CompatibilityFamily>beta</CompatibilityFamily></PropertyGroup>

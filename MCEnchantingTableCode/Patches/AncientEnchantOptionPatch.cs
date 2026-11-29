@@ -23,6 +23,7 @@ internal static class AncientEnchantOptionPatch
         if (!EnchantEntranceAdapter.CanShowAncientEnchant() ||
             __instance is not NAncientEventLayout ancientLayout ||
             eventModel is not AncientEventModel ancient ||
+            ancient.Owner?.Relics.OfType<MCEnchantingTable.MCEnchantingTableCode.Models.StrangeBook>().Any() != true ||
             !LocalContext.IsMe(ancient.Owner) ||
             ancientLayout.GetNodeOrNull<AncientEnchantOption>(AncientEnchantOption.NodeName) is not null)
         {

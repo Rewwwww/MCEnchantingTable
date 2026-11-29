@@ -27,6 +27,7 @@ internal static class EnchantRestSiteOptionPatch
         }
 
         if (EnchantEntranceAdapter.CanShowCampfireEnchant() &&
+            player.Relics.OfType<MCEnchantingTable.MCEnchantingTableCode.Models.StrangeBook>().Any() &&
             __result.All(option => option.OptionId != EnchantRestSiteOption.Id))
         {
             __result.Add(EnchantEntranceAdapter.CreateCampfireEnchantOption(player));

@@ -2,6 +2,7 @@ using HarmonyLib;
 using MCEnchantingTable.MCEnchantingTableCode.Config;
 using MCEnchantingTable.MCEnchantingTableCode.Models;
 using MegaCrit.Sts2.Core.Runs;
+using MegaCrit.Sts2.Core.Nodes;
 
 namespace MCEnchantingTable.MCEnchantingTableCode.Patches;
 
@@ -10,7 +11,7 @@ namespace MCEnchantingTable.MCEnchantingTableCode.Patches;
 internal static class GameplayConfigLoadedRunPatch
 {
     [HarmonyPrefix]
-    private static void ActivateSavedHostConfig(RunState state)
+    internal static void Restore(RunState state)
     {
         string? json = state.Players
             .SelectMany(player => player.Relics.OfType<StrangeBook>())
@@ -23,17 +24,25 @@ internal static class GameplayConfigLoadedRunPatch
             return;
         }
 
-        GameplaySettings.ActivateSession(json, "SavedMultiplayerRun");
+        GameplaySettings.ActivateSession(json, "SavedRun");
     }
 }
 
-/// <summary>Ensures a client leaving multiplayer resumes its own on-disk settings.</summary>
+/// <summary>Restores the saved singleplayer gameplay snapshot.</summary>
 [HarmonyPatch(typeof(RunManager), nameof(RunManager.SetUpSavedSingleplayer))]
 internal static class GameplayConfigLoadedSingleplayerPatch
 {
     [HarmonyPrefix]
-    private static void RestoreLocalConfig()
+    private static void RestoreSavedConfig(RunState state)
     {
-        GameplaySettings.ClearActiveSession();
+        GameplayConfigLoadedRunPatch.Restore(state);
     }
+}
+
+[HarmonyPatch(typeof(NGame), nameof(NGame.StartNewSingleplayerRun))]
+internal static class GameplayConfigNewSingleplayerPatch
+{
+    [HarmonyPrefix]
+    private static void CaptureLocalConfiguration() =>
+        GameplaySettings.ActivateSessionFromLocal("NewSingleplayerRun");
 }

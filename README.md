@@ -13,7 +13,7 @@
 
 ## 版本
 
-0.1.5
+v0.1.6 — Steam 创意工坊正式版 / Steam Workshop release
 
 ## 开发环境
 
@@ -42,7 +42,7 @@ Minecraft-style enchanting system for Slay the Spire 2.
 
 ## Version
 
-0.1.5
+v0.1.6 — Steam 创意工坊正式版 / Steam Workshop release
 
 ## Development
 

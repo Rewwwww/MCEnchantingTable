@@ -1,874 +1,322 @@
 # MC附魔台 — 开发环境与工程说明
 
-## 1. 项目基本信息
+本文保存工程方法、兼容边界和踩坑经验。当前完成度见 `PROJECT_STATUS.md`；玩法目标见 `DESIGN.md`。
 
-项目：
+## 1. 项目与路径
 
-**MCEnchantingTable**
+- Codex 工作目录：`D:\AAAPKBC\Files\Mods\StS2`
+- Git 根目录：`D:\AAAPKBC\Files\Mods\StS2\MCEnchantingTable`
+- Game resources：工作目录相对路径 `Game_Resources/`，绝对路径 `D:\AAAPKBC\Files\Mods\StS2\Game_Resources`
+- Reference mods：工作目录相对路径 `References/`，绝对路径 `D:\AAAPKBC\Files\Mods\StS2\References`
+- 当前游戏安装：`D:\AAAPKBC\Apps\Steam\steamapps\common\Slay the Spire 2`
+- 当前游戏程序集：上述安装目录下 `data_sts2_windows_x86_64/`
 
-玩家可见名称：
+相对路径若未特别说明，均以 Git 根目录为起点。
 
-**MC附魔台**
+反编译源码：
 
-游戏：
+| 用途 | Stable | Beta |
+| --- | --- | --- |
+| v0.1.5 已发布基线 | `StS2_Decompiled_Stable_v0.107` | `StS2_Decompiled_Beta_v0.111` |
+| 当前构建目标（实机待验证） | `StS2_Decompiled_Stable_v0.111.1` | `StS2_Decompiled_Beta_v0.114` |
+| 仅供静态源码审计，未适配、构建、实测或发布 | — | `StS2_Decompiled_Beta_v0.113.1` |
 
-**Slay the Spire 2**
+五个目录均位于 `Game_Resources/`，并已确认各自 `.godot/mono/temp/bin/Debug/` 含 `sts2.dll`、`0Harmony.dll`、`GodotSharp.dll`、`Steamworks.NET.dll` 等编译依赖。新目录存在不等于项目已经迁移。
 
-目标框架：
+当前 Steam appmanifest 和 `release_info.json` 只确认一个 public-beta v0.114.0 安装（commit `a7b9a9c0`、build ID `26909018`）。没有独立 Stable/Beta 安装目录；Stable v0.111.1 实机测试必须由用户切回 public 或提供隔离安装。分支切换会复用同一安装目录。
 
-**.NET 9**
-
-当前项目由 Alchyr StS2 Mod Template 创建。
-
-当前模板已经成功完成：
-
-`dotnet build`
-
-并且已经经过实际游戏加载验证。
-
-因此：
-
-**当前工程属于已知可编译、可加载的正常基线。**
-
-不要无理由重构模板基础结构。
-
----
-
-# 2. 本地路径
-
-## Mod源码
+## 2. 仓库目录树与职责
 
 ```text
-D:\AAAPKBC\Files\Mods\StS2\MCEnchantingTable
+MCEnchantingTable/
+├─ Loader/                         无游戏业务 API 静态依赖的加载层
+├─ MCEnchantingTableCode/
+│  ├─ Ancient/                    Ancient 机会和同步入口
+│  ├─ Assets/                     res:// 路径集中管理
+│  ├─ Compatibility/              Stable/Beta API 与 RNG 差异
+│  ├─ Config/                     Unified Settings v2
+│  ├─ Enchanting/                 候选、Session、应用、安全规则
+│  ├─ Models/                     StrangeBook
+│  ├─ Networking/                 自定义消息与 16-bit Amount Patch
+│  ├─ Patches/                    Harmony/生命周期注入
+│  ├─ RestSite/                   火堆入口、机会、多人协调
+│  ├─ Rewards/                    BookReward
+│  ├─ Rules/                      发书与会话规则
+│  └─ UI/                         EnchantScreen、Ancient、Overlay
+├─ MCEnchantingTable/             Godot/PCK 资源根
+├─ config/                        默认 Gameplay Config 真源
+├─ docs/                          项目文档
+├─ artifacts/                     忽略的本地构建/发布产物
+├─ .variant-obj/                  忽略的双 Content 中间产物
+├─ .godot/                        忽略的 Godot/.NET 中间产物
+├─ MCEnchantingTable.csproj       Loader、双变体构建、打包与部署
+├─ MCEnchantingTable.Content.csproj 共享 Content 的变体编译
+├─ Sts2PathDiscovery.props        游戏/Mods 自动路径发现
+├─ Directory.Build.props          Godot 4.5.1 可执行路径
+├─ export_presets.cfg             PCK 过滤与导出配置
+├─ MCEnchantingTable.json         Mod manifest
+└─ mc-enchanting-variants.manifest Loader 变体清单
 ```
 
-所有正式源码修改都应发生在这个目录中。
+`MCEnchantingTable/config/` 当前为空；运行时 JSON 来自根目录 `config/MCEnchantingConfig.json` 的嵌入/导出流程，不要误把空目录当第二份配置源。
 
----
+## 3. 构建引用与版本选择
 
-## 游戏本体
+`MCEnchantingTable.csproj` 的 v0.1.5 历史默认值：
 
-```text
-D:\AAAPKBC\Apps\Steam\steamapps\common\Slay the Spire 2
-```
+- `ReleaseSts2DataDir=../Game_Resources/StS2_Decompiled_Stable_v0.107/.godot/mono/temp/bin/Debug`
+- `BetaSts2DataDir=../Game_Resources/StS2_Decompiled_Beta_v0.111/.godot/mono/temp/bin/Debug`
+- Loader 的 `sts2.dll` 引用来自旧 Release 目录。
+- `0Harmony.dll`/`GodotSharp.dll` 通过 `SharedGameDataDir`，默认由当前安装的 `data_sts2_windows_x86_64` 提供。
 
-该目录主要用于：
+`MCEnchantingTable.Content.csproj` 用 `StS2Target=Release/Beta` 选择上述目录，并定义 `STS2_RELEASE`/`STS2_BETA`。它实际引用 NuGet `Alchyr.Sts2.BaseLib 3.4.5` 和 `Alchyr.Sts2.ModAnalyzers 0.1.9`。本机 NuGet BaseLib 仅确认 `C:\Users\REW\.nuget\packages\alchyr.sts2.baselib\3.4.5`。
 
-- 引用游戏程序集
-- 本地测试Mod
-- 运行游戏
+旧构建路径可能同时读取“旧 sts2 API 快照”和“当时游戏安装目录的共享 Harmony/Godot 依赖”。新版迁移必须成组更新并检查，不能只替换一个 `sts2.dll` 路径。
 
-不要修改原版游戏文件。
+## 4. 构建结构、输出与部署
 
----
+- `MCEnchantingTable.csproj`：Loader 和最终打包。
+- `MCEnchantingTable.Content.csproj`：以不同常量/引用编译 release/beta Content。
+- `Loader/`：不静态引用游戏业务类型，选择并加载变体。
+- `MCEnchantingTableCode/`：共享 Content 源码。
+- PCK：资源、本地化、图片和音频。
 
-## 反编译游戏源码
-
-```text
-Game resources root:
-D:\AAAPKBC\Files\Mods\StS2\Game_Resources
-
-Current Beta source:
-StS2_Decompiled_Beta_v0.111
-
-Current Stable source:
-StS2_Decompiled_Stable_v0.107
-
-Reference mods root:
-D:\AAAPKBC\Files\Mods\StS2\References
-```
-
-这是通过 GDRE Tools 得到的原版游戏反编译参考。
-
-当需要查找：
-
-- 原版遗物
-- 战斗结算
-- 幕切换
-- 火堆
-- Ancient
-- 附魔
-- UI
-- 存档
-- 多人同步
-- RNG
-
-等实现时，优先搜索这里。
-
-不要把整个反编译工程复制进Mod项目。
-
----
-
-# 3. 当前开发工具
-
-已安装：
-
-- .NET 9 SDK
-- Godot 4.5.1 Stable Mono
-- GDRE Tools
-
-游戏已经成功被反编译用于源码参考。
-
----
-
-# 4. 构建命令
-
-在项目根目录执行：
+命令：
 
 ```powershell
-dotnet build
-```
-
-当前已验证该命令成功。
-
-已知存在一个非阻塞警告：
-
-```text
-STS002: Localization files must be added as additional files for analysis
-```
-
-该警告目前不会阻止构建或游戏加载。
-
-未来开始正式加入本地化文件时再正确处理。
-
-不要为了消除此警告破坏模板分析器配置。
-
-当前带 PCK 的有效发布命令为：
-
-```powershell
+dotnet build .\MCEnchantingTable.csproj
 dotnet publish .\MCEnchantingTable.csproj -c ExportRelease
 ```
 
-项目根目录存在用于 Godot C# 工程检查的 `.sln`，但该 solution 没有 `ExportRelease` 配置。因此发布时必须明确指定 `.csproj`，不要删除 `.sln`，也不要为此改造整个解决方案构建体系。
+发布必须确认 Loader、两套 Content、PCK、manifest/config 来自同一次产物。Godot headless 类型扫描可能因缺少完整宿主上下文报告无法解析 `EnchantScreen`；若 DLL/PCK 生成且实机加载正常，这是已知非致命日志，不应通过改变程序集复制策略掩盖。
 
----
+输出位置：
 
-# 5. 构建产物原则
+- Loader 常规输出：`.godot/mono/temp/bin/<Configuration>/`
+- Content 变体：`artifacts/variants/<Configuration>/beta|release/`
+- 最终包：`artifacts/publish/MCEnchantingTable/`
+- 最终包结构：Loader DLL、manifest、变体 manifest、PCK、`lib/beta/`、`lib/release/`。
 
-项目根目录中的文件属于：
+当前这些目录中的文件时间为 2026-09，是历史 v0.1.5 产物，不可作为当前源码已构建的证据。
 
-**源码**
+部署与实机目录：
 
-游戏目录中由构建过程复制出来的Mod文件属于：
+- 默认 `dotnet publish` 目标：当前游戏安装下 `mods/MCEnchantingTable/`；该目录目前不存在。
+- `PublishBetaTest`/`PublishReleaseTest` MSBuild target 需要显式传入 `BetaModsPath`/`ReleaseModsPath`；项目没有保存两套固定测试路径。
+- 当前实际 Workshop 包：`D:\AAAPKBC\Apps\Steam\steamapps\workshop\content\2868840\3789781705`。
+- Workshop 目录是已安装发布包，不是开发部署目标；未经发布任务不得直接覆盖。
 
-**测试构建产物**
+项目没有独立 `.ps1/.cmd/.bat/.sh/.py` 构建脚本；构建、PCK 导出和复制逻辑都在 csproj targets、`Directory.Build.props`、`Sts2PathDiscovery.props`、`export_presets.cfg` 中。Godot 可执行文件为 `D:\AAAPKBC\Apps\Godot\Godot_v4.5.1-stable_mono_win64\Godot_v4.5.1-stable_mono_win64.exe`，审计时存在。
 
-不要直接编辑游戏Mod目录里的：
+## 5. 双版本原则
 
-- DLL
-- JSON
-- PCK
-- 其他部署文件
+- Loader 架构冻结；只有确切 Loader 证据才修改。
+- 业务逻辑共用，Stable/Beta 差异收敛到 Compatibility/Patch。
+- `STS2_RELEASE`/`STS2_BETA` 是正式条件编译，不是临时测试代码。
+- 宿主选择必须基于当前版本可靠特征；旧 `HostVersionDetector` 对新 Stable/Beta 的分类已知需要迁移。
+- 不能因某个 Content 偶然在另一版本载入成功就认定兼容。
 
-因为下一次：
+## 6. BaseLib 与注册
 
-```powershell
-dotnet build
-```
+当前项目 NuGet 基线是 BaseLib 3.4.5。参考源码位于工作目录相对路径 `References/BaseLib/`，其 manifest/csproj 为 3.4.8，并依赖当前 References 中缺失的 sibling `BaseLibCompatibilityHelper` 项目；因此不能直接把该目录当作可构建的项目依赖。升级前重点比较：
 
-可能覆盖这些文件。
+- `CustomRelicModel` / `CustomReward`
+- `ICustomUiModel`
+- `ICustomTargetedMessage`
+- `[SavedProperty]` 类型发现与 net ID
+- `SimpleModConfig`
+- multiplayer message patches
 
-例如 Manifest 应修改：
+动态 Content 必须完成 TypeDiscovery 和 AssemblyAssociation，确保模型、消息、Harmony 和 SavedProperty 类型都归属当前 Mod。长期有价值的 LoaderDiagnostics/RuntimeValidationBridge 日志应保留；一次性生命周期 ENTER/EXIT 输出不得进入发布版。
 
-```text
-D:\AAAPKBC\Files\Mods\StS2\MCEnchantingTable\MCEnchantingTable.json
-```
+## 7. 配置、本地化与资源
 
-而不是修改游戏测试目录里的副本。
+- 默认 Gameplay Config 唯一真源：`config/MCEnchantingConfig.json`。
+- 运行时资源：`res://config/MCEnchantingConfig.json`。
+- 玩家配置：BaseLib `GameplayJson`。
+- 资源路径统一放 `MCEnchantingTableAssets.cs`，业务代码不散写路径。
+- 所有文本走 Localization；本地化 key 与关键词高亮分工明确。
+- 设置详情见 `UNIFIED_SETTINGS_V2.md`。
 
----
+PCK 资源目录：
 
-# 6. Steam Workshop
+- 本地化：`MCEnchantingTable/localization/eng/`、`zhs/`。
+- 图片：`MCEnchantingTable/images/ancient|enchant|events|relics|rest_site/`。
+- 音频：`MCEnchantingTable/audio/enchant/`。
+- Godot 工程/导出：`project.godot`、`export_presets.cfg`。
 
-项目最终目标：
+`export_presets.cfg` 明确排除 Loader、业务源码、docs、artifacts、`.variant-obj`、csproj/props/manifest 等开发文件。
 
-**发布到 Steam 创意工坊。**
+## 8. 保存与模型状态
 
-源码工程和创意工坊发布包应保持分离。
+`StrangeBook` 的 `[SavedProperty]` 必须修改当前 Run 中实际 relic 实例，而不是 canonical model 或临时副本。卡牌附魔由原版序列化保存 Amount。
 
-未来应设计：
+关键经验：
 
-开发源码
+- 不需要为 SavedProperty 调用臆测的 MarkDirty；应验证 `RunState.ToSave` 实际读取实例。
+- Encounter key 不能包含 `MapPointHistory.Count/TotalFloor`。
+- 不在附魔确认后主动 `SaveRun`；否则立即 SL 语义被改变。
+- 卡牌附魔与机会消费必须同生共灭：都留在内存，后续由原版存档点一起落盘。
+- Missing Mod 问题不能由 Mod 自己在完全未加载时解决；未来需要框架预验证或 Safe Uninstall。
 
-↓
+## 9. RNG 与候选会话
 
-构建
+- Gameplay RNG 不使用 `System.Random`、时间或 Guid。
+- Stable/Beta 原生 RNG 构造差异由 `RngCompat` 处理。
+- EnchantSession 缓存整个 encounter，不只缓存当前选中卡。
+- 身份至少包含 encounter、玩家和具体牌实例；不能按名称/ModelId 缓存。
+- 第一次生成消耗确定输入；再次查看只读 cache，不推进 RNG。
+- 音效/VFX 可用独立随机，不影响 Run。
 
-↓
+## 10. 原版附魔链
 
-本地测试部署
-
-或
-
-↓
-
-Workshop发布包
-
-不要把Steam Workshop内容目录作为主要源码目录。
-
----
-
-# 7. Codex工作原则
-
-开始任何新功能前：
-
-1. 阅读 `docs/DESIGN.md`
-2. 阅读本文件
-3. 检查现有源码
-4. 查找反编译原版实现
-5. 确认真正存在的API、类和Hook
-6. 再开始修改
-
-不要根据名称猜测API。
-
-不要虚构不存在的：
-
-- 类
-- Hook
-- 网络接口
-- 存档接口
-
-如果不确定：
-
-先搜索：
-
-```text
-D:\AAAPKBC\Files\Mods\StS2\Game_Resources\StS2_Decompiled_Beta_v0.111
-D:\AAAPKBC\Files\Mods\StS2\Game_Resources\StS2_Decompiled_Stable_v0.107
-```
-
-以及项目当前依赖。
-
----
-
-# 8. 原版实现优先
-
-如果游戏原版已经存在某项能力，例如：
-
-- 卡牌附魔
-- 附魔合法性检查
-- 遗物数字计数
-- Run RNG
-- 存档序列化
-- 多人状态同步
-
-优先复用原版机制。
-
-不要无必要重新实现一套平行系统。
-
----
-
-# 9. 《奇异的书》参考目标
-
-需要研究原版具有数字计数的遗物实现。
-
-重点参考类似：
-
-**钢笔尖**
-
-的数字角标机制。
-
-《奇异的书》的：
-
-`bookCount`
-
-应显示为遗物右下角数字角标。
-
-普通战斗进度：
-
-`normalCombatProgress / normalCombatsRequiredPerBook`
-
-应表现于书本封面。
-
----
-
-# 10. 状态设计
-
-不要把玩家状态简单保存为无法区分玩家的全局静态字段，例如：
-
-```csharp
-static int BookCount;
-```
-
-核心状态至少包括：
-
-```text
-bookCount
-normalCombatProgress
-```
-
-这些状态必须：
-
-- 能存档
-- 能读档
-- 能绑定正确玩家
-- 能适配多人
-- 能在重连时恢复
-
----
-
-# 11. 书籍不能截断
+正确应用：canonical model → `CanEnchant` → `ToMutable` → `CardCmd.Enchant(mutable, card, amount)`。
 
 禁止：
 
-```csharp
-bookCount = Math.Min(bookCount, 15);
-```
+- 直接改 CardModel 数值、描述或图标；
+- 修改 ModelDb canonical `Amount`；
+- 战斗时重新读取本地配置计算已附魔牌的 Amount；
+- 用全局 Patch 改原版 `CanEnchant`。
 
-15只是当前附魔台最高基础阶段阈值。
+MC 安全层只影响随机候选。新版原版附魔行为变化必须重新审计描述、Amount、Disabled 时机和目标流程。
 
-真实书籍数量必须继续增长。
+## 11. 多人
 
-所有判断应采用类似：
+### UI ownership
 
-```text
-bookCount >= 15
-```
+原版同步 Option callback 可能在所有 Peer 执行。个人 Screen 必须显式区分 local chooser 与 remote waiter；不能用“远端提交最终被拒绝”代替 UI 隔离。
 
-而不是把真实数据改成15。
+### Gameplay ownership
 
----
+- Host 提供 ActiveSessionConfig 和权威提交验证。
+- Client LocalCurrent 不应改变活动 Run。
+- 结果消息携带 Amount，远端不重新查自己的配置。
+- HP、机会和卡牌修改归属发起玩家。
+- Screen 同步与 gameplay result 同步是两件事；只同步最终权威结果。
 
-# 12. 幕规则应数据驱动
+### Amount 协议
 
-避免把所有逻辑散落为：
+原版 `SerializableEnchantment.Amount` 旧网络宽度不足以支持 999；当前 Patch 对称写读 16 bit。ProtocolVersion=2 只用于日志/诊断。把 protocol 拼入 Gameplay Mod identity 会造成 Stable 握手时序差异，已废弃；不同 Mod 版本由原版 manifest 校验阻止混联。
 
-```text
-if Act == 1
-else if Act == 2
-else if Act == 3
-```
+## 12. Rest 与 Ancient
 
-优先设计可扩展的规则表。
+### Rest
 
-当前概念：
+- 入口由 `RestSiteOption.Generate` 注入并防重复。
+- NoValidCard 保留灰色可 hover 按钮，按下立即返回并显示本地化错误提示。
+- 成功回血是独立 `CreatureCmd.Heal`，绝不调用完整 Rest/Sleep。
+- 原版/其他 Mod 新 Rest 选项可能影响布局，需实机检查。
 
-```text
-Act 1:
-NormalCombatsPerBook = 1
+### Ancient
 
-Act 2:
-NormalCombatsPerBook = 2
+- Side button 挂在 `NAncientEventLayout`，不替换原选项。
+- 状态每次点击前重新计算，不能只信缓存字段。
+- 入场 Position/Alpha tween 与 hover Scale tween 独立；动画期间允许输入。
+- AlreadyUsed/NoValidCard 灰色但保留 hover，点击不打开 Screen。
+- 新 Ancient/event layout 和多人重进需重新验证。
 
-Act 3:
-NormalCombatsPerBook = 3
-```
+## 13. UI 生命周期
 
-精英：
+- 暂停/设置或进入选牌层不销毁 EnchantScreen；保持 Book、选卡、候选和状态。
+- 空候选槽不接收 hover；子图标/文本 `MouseFilter` 不遮挡父按钮。
+- 选牌点击即完成，不增加自定义二次确认；候选确认使用独立按钮。
+- 入场、hover、press tween 不共用会 Kill 彼此的字段。
+- 彩色描述必须使用原版可解析控件/链，不能删除标签或手拼 BBCode 颜色。
 
-```text
-BooksPerElite = 1
-```
+## 14. 文本规范
 
-Boss：
+- zhs/eng 是最低完成标准。
+- 数值、原版动作、MC 特殊关键词分别使用原版约定颜色。
+- “附魔”已确定为紫色系统关键词。
+- 不修改 Label Modulate 模拟关键词颜色。
+- 不在 C# 硬编码玩家可见“附魔/升级/牌组”等文案。
 
-```text
-BooksPerBoss = 2
-```
+## 15. Git 与发布
 
-未来增加第四幕或无尽模式时，应尽可能只新增规则配置，而不是重写书籍系统。
+- 不自动 commit/push/tag。
+- 发布前检查 `git status --short`、diff、未跟踪文件、临时日志/备份/测试产物。
+- `git diff --check` 是文档和代码修改的最低检查。
+- ExportRelease/PCK 不应包含源码、obj/bin、日志、Git、反编译源码或 API 快照。
+- Loader 的 variant/binding/model/type discovery 错误日志属于正式诊断，不应一概删除。
+- 根目录 `on README.md MCEnchantingTable.Content.csproj` 是已跟踪的旧 diff 文本，不属于构建系统；后续清理需单独授权。
 
----
+## 16. 历史踩坑与已废弃方案
 
-# 13. 所有平衡参数集中配置
+- 旧 Phase 文档曾将 Rest/Ancient 描述为仅入口骨架；完整附魔链已实现。
+- 旧 Ancient/Rest key 含 `TotalFloor`，跨 SL 不稳定，已移除。
+- 强制保存解决机会回滚会破坏房间 SL 语义，已移除。
+- 所有 Peer 打开 EnchantScreen 是同步 Option callback 误用，已改为 local chooser/remote waiter。
+- gameplay identity 注入 `-protocol2` 会造成 ModMismatch，已删除。
+- 密集表格/小 SpinBox 设置 UI 已由折叠纵向原生风格替代。
+- 旧“Phase 4/5/6”只是历史路线，不代表已承诺版本；未来工作以 `PROJECT_STATUS.md` 为准。
 
-至少应集中管理：
+## 17. 迁移前计划（历史）
 
-```text
-0–4
-5–10
-11–14
->=15
-```
+新 Stable v0.111.1 / Beta v0.114 已有反编译资源，但尚未成为构建基线。Beta v0.113.1 保留用于直接差异审计；当前 Steam 安装只有 Beta v0.114，Stable 实机需切回 public 或使用隔离安装。更新时顺序应为：
 
-四个书架阶段。
+1. 修正 HostVersionDetector 和引用路径；
+2. 静态核对所有 Harmony 目标、消息序列化和模型 API；
+3. 核对 BaseLib 版本；
+4. 同一包分别启动两版本；
+5. 依次验证设置、核心单人、Save/SL、多人和新版内容；
+6. 最后才进入第三方附魔兼容开发。
 
-以及：
+不要把技术 API 兼容等同于玩法兼容。新版 Fool/Blitz/Dread、变形/特殊费用和改变过的原版附魔需要定向测试，尚待用户决定的玩法规则不得擅自实现。
 
-```text
-High Slot 3:
-II = 70%
-III = 30%
+## 18. Beta v0.114 初步审计记录
 
-Full Slot 2:
-II = 70%
-III = 30%
+本节记录 2026-11-25 的只读证据，不表示已经适配或验证。
 
-Full Slot 3:
-II = 30%
-III = 70%
-```
+### 资源证据
 
-同名附魔权重：
+- `Game_Resources/StS2_Decompiled_Beta_v0.114/` 含完整 `src/`、Godot 工程和 `.godot/mono/temp/bin/Debug/`；统计为 3907 个 C#、791 个 JSON、1060 个 TSCN、21 个 Debug 依赖文件。
+- v0.114 `sts2.dll` 与 v0.113.1 大小和 SHA-256 均不同；编译时不得混用。目录内没有独立 `release_info.json`，因此版本号依据是用户提供来源与目录快照；当前安装的 `release_info.json` 另行确认 v0.114.0。
+- v0.113.1 仍完整保留，可做逐文件比较。
 
-```text
-首次：1.00
-第二次：0.25
-第三次：0.05
-```
+### 直接 Patch/API 结果
 
-火堆附魔恢复：
+- 文件哈希未变：`RestSiteOption`、`NEventLayout`、`NAncientEventLayout`、`NRewardButton`、`NDeckCardSelectScreen`、`SerializableEnchantment`、`ModelDb`、`MessageTypes`、`ReflectionHelper`、`StartRunLobby`、`RunState`。这降低了静态目标漂移风险，但不替代 Harmony 应用日志和实机测试。
+- 签名保持：`RunManager.SetUpSavedSingleplayer/SetUpSavedMultiplayer`、`SaveManager.SaveRun(AbstractRoom?, bool)`、`CardCmd.Enchant(EnchantmentModel, CardModel, decimal)`、`CreatureCmd.Heal(Creature, decimal, bool)`。
+- `RunManager` 文件发生变化：进入幕时先执行 `Hook.BeforeActEntered(State)`，`ActEntered` 的触发分支也调整。幕末余数补偿、Blitz/Dread 和保存时机必须回归。
+- `SaveManager` 增加云同步/配置相关逻辑；`SaveRun` 签名未变。保存、Continue、立即 SL 与正常推进仍须实机确认。
+- `NSettingsTabManager.Enable/Disable` 调用 Hotkey manager 时新增 owner 参数。项目不直接调用这些方法，但 BaseLib 3.4.5 设置集成可能受间接影响。
 
-```text
-10% Max HP
-```
+### 内容/玩法变化
 
-不要把这些数字散落在UI、Patch和业务代码中。
+- 22 个原版附魔目录中仅 `Clone.cs` 发生变化：它现在在 `TryModifyRestSiteOptions` 中为持有者加入原版 `CloneRestSiteOption`。MC 附魔仍使用 `CardCmd.Enchant`，理论上应被原版识别；需要测试与 MC 火堆入口共存、Clone 卡移除、保存和多人 ownership。
+- 卡牌文件新增 `Optimism.cs`，`RapidShot.cs` 被 `TwinShot.cs` 取代，同时多张牌和伤害管线发生变化。现有安全规则不能据此直接判定兼容；需按目标、费用、Block、Exhaust、重放和转换机制筛选定向组合。
+- `CardCmd.RemoveAllUpgrades` 明确保留 enchantments/conditions，属于正常机制支持点；转换/替换是否保留附魔仍是独立待确认设计。
+- 双 Boss 地图的两个节点都标为 `MapPointType.Boss`；当前 `CombatBookRewardCalculator` 对每个合格 `RoomType.Boss` 都发 Boss 书并在首次消费余数。因此 Dread/双 Boss 的奖励次数和余数时机不是 API 故障，而是必须由用户决定并实机验证的玩法规则。
 
----
+### 分类
 
-# 14. RNG要求
+- **已确认变化**：RunManager 幕进入时序、SaveManager 周边、Clone Rest 注入、设置 Hotkey API、伤害/卡牌内容。
+- **已确认不兼容**：本轮静态审计尚未发现；项目尚未改指 v0.114，不能由此声称兼容。
+- **潜在风险**：Loader 识别、BaseLib 3.4.5、幕末/双 Boss、Clone/MC Rest 共存、设置输入、伤害型附魔、安全筛选、保存与多人。
+- **需要构建**：双 Content 编译、Harmony 目标解析、BaseLib 类型注册、PCK 导出。
+- **需要实机**：Beta 启动、设置、奖励、Rest/Ancient、Clone、Save/SL、多人 Amount/配置；Stable 在切回 public 后执行同矩阵。
 
-随机附魔必须优先使用游戏已有：
+## 新版迁移实现记录
 
-**Run RNG / 同步随机系统**
+Loader 通过 ReleaseInfoManager 的发布版本精确匹配 v0.111.1 与 v0.114.0，未知版本停止加载。Stable/Beta 的游戏、Harmony 与 GodotSharp 引用各自来自同一快照，Loader 使用 Stable 快照。保留 BaseLib NuGet 3.4.5。参考源码 v3.4.8 的 CustomMessagePatches 中 client、host 的目标选择器均指向 NetHostGameService 构造函数，调用 Workshop v3.4.8 程序集的两个 TargetMethod 也均解析为 NetHostGameService，实机 Patch 和消息影响待验证。该 Workshop 包已包含 Helper DLL 与独立 manifest。Steam v0.114.0 的 sts2.dll 与 Beta 快照 SHA-256 不同，两套 Beta 引用均通过构建。已在 Steam 程序集 IL 中确认 Serialize/Deserialize 各有一处 8-bit 宽度调用。
 
-不要使用：
+Beta v0.114 的 SerializableEnchantment 源码仍对称使用 8-bit Amount，现有 16-bit 补丁保留。Beta CardModel 分别计算 energyToSpend 与 starsToSpend，Slither 和 SlumberingEssence 调整 EnergyCost，溢出能量仍可能走原版辉星替付 Hook。Star-X 与固定能量可独立表示，但仍需验证付款、重放与同步，本轮保留筛选规则。
 
-- 当前系统时间
-- 当前帧
-- 本地客户端时间戳
-- 未同步的 `Random`
+待实机回归：双版本 Loader、设置输入及译文、火堆/Ancient（含极速每幕初始坐标）、事件战斗、Clone/Wuppy 共存、Fool 的目标与费用组合、Dread 两 Boss 间 Save/Continue、Host/Client 配置不同及重连、Amount 1/255/256/999 和 GOOPY 增长。
 
-作为附魔随机来源。
+### Beta v0.111 → v0.113.1 累计补查
 
-必须考虑：
+v0.111 是 v0.1.5 实际发布基线。v0.113.1 只作源码对照；已有的 v0.113.1 → v0.114.0 增量审计见第18节。累计段中，GameMode、RunState、StartRunLobby 和 NGame 引入独立自定义标记及新版启动参数，当前实现已将遗物注入移到 CreateForNewRun 返回后。StartRunLobby、NetHostGameService 还改变了房主握手后、房间建成前的加入路径，应测试客户端早加入后能否使用 Host 配置与正确生成遗物。
 
-- Seed可复现
-- Save/Load
-- 多人同步
+RunManager 新增起始遗物完成阶段与 Blitz 地图恢复分支。目标 NGame 在新局中调用 FinalizeStartingRelics，目标 CombatManager 先执行 AfterCombatVictory 再保存房间，支持现有遗物奖励与房间保存链。需实测 v0.1.5 保存档继续、旧自定义局、极速初始 Ancient 和双 Boss 之间重连。ModelDb 增加缓存清理与 RunModel，目标版仍保留 Init。ReflectionHelper、MessageTypes、两个选项同步器及 SerializableEnchantment 在累计段抽查中文件哈希相同。目标版的 _dialogue、_iconContainer、_obtainedTween 和选牌 OnCardClicked 等反射目标仍存在。RestSiteOption 新增禁用描述分支，MC 选项已有对应覆盖。
 
----
+本次定向核查未发现需要立即补改的 API 缺口。早加入、旧存档迁移、注册生命周期和新模式奖励仍需实机验证。
 
-# 15. 多人游戏
+设置页术语和缩进由 UNIFIED_SETTINGS_V2.md 统一维护。本次将同名附魔重复权重移入附魔生成，嵌套栏目的 BaseLib 组件按层统一缩进，普通与极速使用同一组掉落数量标签。实机需复核不同 UI 缩放下的折叠动画、长文本及右侧控件对齐。
 
-多人兼容属于v1.0要求。
+### 火堆单行布局兼容（第一阶段）
 
-实现相关逻辑前必须先调查原版多人架构。
+AdaptiveRestSiteLayout 在核心 PatchAll 和 Amount 校验后独立注册 NRestSiteRoom.UpdateRestSiteOptions Postfix。仅接管已确认的居中 HBoxContainer，保留原按钮直接父节点、顺序、Option 引用和焦点链。排序及视口变化合并延后测量；离树解绑。以原始间距、缩放和轴心为基线，外部接管时停止并只恢复仍持有的属性。
 
-必须明确：
-
-- 哪一端拥有状态权威
-- 战斗结束Hook在哪些客户端执行
-- 如何同步玩家自定义数据
-- 如何同步卡牌永久变化
-- 如何同步随机奖励
-- 如何同步事件选择
-- 如何处理重连
-
-不要自行发明一套与原版多人系统无关的网络层。
-
----
-
-# 16. 防止重复结算
-
-战斗书籍奖励：
-
-**只能结算一次。**
-
-幕末余数：
-
-**只能结算一次。**
-
-多人环境中必须防止：
-
-Host结算一次
-
-+
-
-Client再次结算一次
-
-导致重复奖励。
-
-如果Hook在所有客户端执行：
-
-实际状态修改必须遵循原版多人权威模型。
-
----
-
-# 17. 附魔随机结果同步
-
-多人游戏不能出现：
-
-玩家A看到：
-
-`Sharp II`
-
-玩家B看到：
-
-`Swift II`
-
-的情况。
-
-附魔选项必须使用：
-
-- 原版同步RNG
-
-或：
-
-- 权威端生成后同步确定结果
-
-最终所有相关客户端必须保持一致。
-
----
-
-# 18. 开发顺序
-
-不要一次实现整个Mod。
-
-## Phase 0
-
-已完成：
-
-- 模板生成
-- dotnet build成功
-- 游戏成功加载MCEnchantingTable
-
-这是当前已知正常基线。
-
----
-
-## Phase 1
-
-只实现：
-
-**奇异的书**
-
-目标：
-
-- 注册遗物
-- 显示遗物
-- 显示基础图标
-- 支持右下角数字计数
-- 使用 BaseLib 3.4.5 的 `CustomRelicModel` 和既有自动发现架构，不建立平行注册系统
-- 每名新建玩家自动获得独立的“奇异的书”实例
-- 初始 `BookCount = 0`，且不设置数量上限
-- `BookCount` 使用 `[SavedProperty]` 保存，并通过原版 `ShowCounter` / `DisplayAmount` 角标显示
-- Phase 1 只实现 `BookCount`，不实现普通战进度
-
-暂时不要接附魔。
-
-本阶段也不实现 Ancient 附魔按钮、战斗掉书、幕切换、火堆、附魔槽、问号事件或自定义多人消息。
-
-后续 Ancient 附魔采用独立于 `EventOption` 的按钮；语义为“每次 Ancient encounter，每名玩家一次机会”。当前不得将状态设计锁定为 `LastAncientEnchantActIndex` 或固定“每幕一次”。
-
----
-
-## Phase 2
-
-增加：
-
-- 普通战斗计数
-- 第一幕书籍获得
-- 第二幕 `0/2、1/2`
-- 第三幕 `0/3、1/3、2/3`
-- 精英奖励
-- Boss奖励
-- 幕末余数
-- 存档
-
-### Phase 2A 奖励交付重构
-
-- 战斗胜利只计算本场待领取书籍数量，不直接增加 `BookCount`。
-- 待领取书籍使用 BaseLib 3.4.5 的 `CustomReward`，通过原版 `CombatRoom.ExtraRewards`、`RewardsSet` 和 `RewardsSetSynchronizer` 展示、保存及同步领取。
-- 多本书合并为一个 `BookReward(Amount)`；只有领取时才调用 `StrangeBook.AddBooks(Amount)`。
-- Boss 的基础 2 本与未完成普通战余数合并为同一个 `BookReward`，并在 Boss 胜利时清空余数；不再在 `EnterNextAct` 后台到账。
-- 普通 Monster 地图节点和 Unknown 节点自然解析出的 Monster 战计数。事件经 `EventCombatSynchronizer` 启动的战斗具有 `CombatRoom.ParentEventId`，一律不计数、不生成书籍奖励。
-- 当前来源资格还要求 `CurrentMapPointHistoryEntry.MapPointType` 与自然 Monster/Elite/Boss 路线匹配，避免把调试或其他非地图自然战斗误计入。
-- Phase 2A 当时奖励图标使用基础图、普通战进度仅存于遗物实例；后续 Phase 2B 已补充 StrangeBook 专属 Progress Overlay，并将 PackedIcon / BigIcon 分离。此条保留为阶段历史，不代表当前 UI 状态。
-
-### Phase 2B–2D 当前完成状态
-
-- Phase 2B 已完成：`StrangeBook` 实现 BaseLib 3.4.5 `ICustomUiModel`，遗物栏显示独立普通战进度；PackedIcon 与 BigIcon 已分离，BookReward 使用 BigIcon，遗物栏与 DoFlash 使用 PackedIcon。
-- Phase 2C 已完成入口框架：`AncientEnchantOption` 是 `NAncientEventLayout` 内的独立图片按钮，保留点击、机会保存、多人消息、对话末行开放、ClearDialogue 隐藏、Hover/Press 与原版音效。当前为固定 Anchor 稳定布局，不实现选牌或真实附魔。
-- Phase 2D 已完成入口与领取反馈：`EnchantRestSiteOption` 使用原版 Rest Site Option 生命周期和自定义横向 PNG，当前效果仅为独立 10% 最大生命恢复；BookReward 使用临时 `NRelicInventoryHolder` 和原版 `PlayNewlyAcquiredAnimation()`，动画结束后增加 BookCount，并由原版 RewardClaimed 流程清理按钮。
-- 尚未实现：卡牌选择、`EnchantmentModel`、`CardCmd.Enchant`、附魔等级/槽位、问号事件及其他 Phase 3 以后内容。
-
----
-
-## Phase 3
-
-研究并实现：
-
-- 多人书籍同步
-- 普通战进度同步
-- 多人读档/重连
-
-在继续复杂附魔系统前，优先证明核心成长数据可以多人同步。
-
----
-
-## Phase 4
-
-实现：
-
-- I / II / III
-- 书架阶段
-- 附魔槽概率
-- 卡牌合法附魔池
-- 同名附魔降权
-
----
-
-## Phase 5
-
-实现：
-
-- 先古之民附魔
-- 火堆附魔
-- 10%最大生命恢复
-- 火堆附魔独立恢复（不受皇家枕头影响）
-
----
-
-## Phase 6
-
-实现：
-
-- 附魔主题问号事件
-- UI完善
-- 本地化
-- 音效/动画等表现
-
----
-
-# 19. 每个Phase完成要求
-
-每完成一个阶段：
-
-1. 运行：
-
-```powershell
-dotnet build
-```
-
-2. 修复所有新增编译错误。
-3. 不删除设计需求来绕过错误。
-4. 列出修改文件。
-5. 简述每个文件职责。
-6. 列出新增Patch/Hook。
-7. 说明实际参考的原版类。
-8. 说明仍存在的风险。
-9. 等待实机测试结果再继续下一阶段。
-
----
-
-# 20. Git建议
-
-当前工程已经成功编译并成功被游戏加载。
-
-建议立即创建一个Git基线提交。
-
-例如：
-
-```text
-initial-working-template
-```
-
-以后每一个大型Phase单独提交。
-
-如果某次Codex修改导致Mod完全无法加载：
-
-应优先通过Git比较和回退，而不是在未知状态下继续叠加修复。
-
----
-
-# 21. 当前最重要的原则
-
-**先保证可运行，再增加功能。**
-
-当前模板是已知可运行状态。
-
-任何大规模修改都必须有明确理由。
-
-在没有验证前：
-
-不要同时修改：
-
-- 存档
-- 多人
-- RNG
-- 火堆
-- 附魔
-- UI
-
-多个核心系统。
-
-每次只建立一个可测试的最小闭环。
-
-当前开发、编译、反编译参考和实机测试同时覆盖《Slay the Spire 2》Beta 与 Stable 分支。
-当前 Beta 源码为 `Game_Resources\StS2_Decompiled_Beta_v0.111`，当前 Stable 源码为 `Game_Resources\StS2_Decompiled_Stable_v0.107`。
-两个版本必须分别核对程序集与反编译源码，不应假设 Beta API 与 Stable API 完全一致。
-
----
-
-# 22. 玩家可见文本的双语完成标准
-
-任何新增玩家可见内容必须同时提供 `zhs` 与 `eng` 本地化，包括遗物、奖励、进度提示、火堆与 Ancient 选项、附魔名称与说明、问号事件与 `EventOption`、配置界面、错误及无合法卡牌提示，以及未来的附魔书和铁砧文本。
-
-玩家可见文本必须进入对应 Localization 文件，不得在 C# 业务代码中硬编码。缺少任一语言时，该功能不视为完成。
-
-## Text Localization & Keyword Highlight Rules
-
-Localization 负责玩家可见内容，原版 LocString / Keyword Highlight 负责语义颜色。禁止在 C# 中硬编码“附魔 / Enchant”“升级 / Upgrade”“牌组 / Deck”等文本，也禁止通过 Label Modulate、字体颜色覆盖或运行时拼接 RichText 标签实现高亮。
-
-当前关键词约定：普通数量使用 `[blue]`；“升级 / Upgrade”等游戏动作关键词使用 `[gold]`；MCEnchantingTable 核心系统关键词“附魔 / Enchant”使用 `[purple]`。未来新增关键词必须先核对当前 Beta 原版 Localization 的既有标签与颜色语义，不得仅凭视觉偏好决定。
-
-当前检查结果：`EnchantScreen` 直接复用原版 `card_selection/TO_ENCHANT`，其中“附魔 / Enchant”为 `[purple]`；Rest Site Tooltip 的 `OPTION_MCENCHANTINGTABLE_ENCHANT.description` 同样使用 `[purple]`；`AncientEnchantOption` 当前不创建 Tooltip 或 Hover 文字，其本地化名称仅保留供其他界面或未来功能使用。
-
-“奇异的书”是遗物与战斗书籍资源共用的正式名称：简体中文为“奇异的书”，English 为“Strange Book”。`BookReward` 必须通过独立的 CustomReward localization key 显示同一名称，禁止退回“书 / Book”；奖励数量由 `BookReward.Amount` 的本地化参数表达，遗物角标 `BookCount` 表示累计持有量。
-
-Phase 2B 使用 BaseLib 3.4.5 的 `ICustomUiModel.CreateCustomUi(Control)` 为 `StrangeBook` 创建临时遗物 UI。Overlay 只在其祖先为 `NRelicInventoryHolder` 时显示；BaseLib 在 `NRelic.Reload` 时负责移除并重建临时 UI。进度刷新由遗物实例事件与原版 `RunManager.ActEntered` 驱动，不得把刷新绑定到 `BookCount`，也不得向多人网络层发送 UI 消息。
-
----
-
-# 23. Known Limitation — Disabling the Mod Mid-Run
-
-使用 MCEnchantingTable 创建并保存的 Run 属于 **MCEnchantingTable-dependent Run**。当前 Beta / BaseLib 3.4.5 没有完整的 Required Mods、Missing Mods 或 Save Dependency Validation 机制，不能在 Continue 前可靠阻止缺少该 Mod 的旧 Run 被加载。
-
-当前已确认的风险如下：
-
-1. 每名玩家开局即获得 StrangeBook，因此第一次保存后 Run 已经在语义上依赖 MCEnchantingTable。
-2. 如果存档中有尚未领取的 BookReward，`SerializableReward` 会保存 MCEnchantingTable 自定义 `RewardType`，并用 `GoldAmount` 保存 `BookReward.Amount`。
-3. Mod 未加载时，`BookReward.Initialize()` 不会执行，BaseLib 注册表中没有该 RewardType。BaseLib warning 后回退到原版 `Reward.FromSerializable()`，原版对未知 RewardType 抛出 `NotImplementedException`。
-4. 已观察到的调用链为：`NMainMenu.OnContinueButtonPressedAsync` → `RunState.FromSerializable` → `FadeOut` → `NGame.LoadRun` → `AbstractRoom.FromSerializable` → `CombatRoom.FromSerializable` → `Reward.FromSerializable` → `NotImplementedException`。异常发生在 FadeOut 后且正常 FadeIn 未执行，玩家看到黑屏。
-5. 即使没有 pending BookReward，未知 StrangeBook 也可能经 `SaveUtil.RelicOrDeprecated` 降级为 `DeprecatedRelic`；其 `BookCount`、`NormalCombatProgress` 和当前 Run rules snapshot 可能被忽略或丢失。若随后再次保存，原本可恢复的 Mod 状态可能被永久覆盖。
-
-正式支持策略：
-
-- 不支持在 Run 进行途中禁用或卸载 MCEnchantingTable。
-- 如果玩家误关闭，必须在按 Continue 前重新启用 MCEnchantingTable。
-- 这是一项 **Known Limitation / Framework Limitation**，不是已经修复的程序 Bug。
-- 不通过伪装原版 Reward/Relic、取消序列化、静默丢弃未知数据或直接修改 Save JSON 来规避；这些方案会造成状态丢失和多人 divergence。
-
-## Future TODO — Missing Mods 与 Safe Uninstall
-
-优先等待或推动 Beta/BaseLib 提供通用的 Required Mod metadata 和 Continue pre-validation：保存时记录所需 Mod ID，在 FadeOut 和 `NGame.LoadRun` 前比较存档依赖与当前 loaded mods；缺少 `MCEnchantingTable` 时直接显示提示。MCEnchantingTable 自己无法在“自身完全未加载”时可靠执行该检查，consumer 必须位于 Beta、BaseLib 或其他始终加载的通用框架。
-
-后期可以考虑只在 MCEnchantingTable 仍启用时主动执行 Safe Uninstall。它必须完整移除 StrangeBook、BookCount、NormalCombatProgress、rules snapshot、pending BookReward、自定义 Event/Ancient/Rest Site 状态、卡牌附魔、附魔书、铁砧、多重附魔及所有其他 `MCENCHANTINGTABLE` Model/Reward/Saved data；保存后最好重新读取 `SerializableRun`，确认无任何残留后才能提示可以安全禁用。附魔系统未完成前不实现该功能。
-
----
-
-# 24. Reference Mods 只读规则
-
-成熟参考 Mod 位于：
-
-`D:\AAAPKBC\Files\Mods\StS2\References`
-
-详细版本、兼容性、关键类与适用模块记录在 [REFERENCE_MODS.md](REFERENCE_MODS.md)。
-
-固定规则：
-
-- Reference Mod 始终只读，不编辑、格式化、覆盖、清理或在原目录生成反编译结果。
-- 当前三个包均为 Binary-only reference；DLL 反编译结果不是原作者源码，只供 API/架构调查，不复制大段代码。
-- DLL 优先使用非交互式 .NET metadata/decompiler；PCK 只用于 scene、UI、localization、texture 和资源目录结构。
-- PCK/GDRE 失败不阻断调查。本轮 GDRE Tools 发生 native access violation 后已停止，不把它归类为 MCEnchantingTable build failure，也不据此推断 Godot 4.5.1 或本项目 PCK Export 失效。
-- Reference Mod 是实现案例，不是 API authority。Beta API 先对照当前 `StS2_Decompiled_Beta_v0.111`，Stable API 先对照当前 `StS2_Decompiled_Stable_v0.107`，所有 BaseLib 行为先对照当前实际使用的 BaseLib 3.4.5。
-- 旧 Beta、旧 BaseLib、私有 framework、反射 Patch 和兼容 fork 只能参考设计模式，不能直接复制签名。
-- 采用任何非平凡实现前必须检查生命周期、保存格式、多人权威端/RNG、许可证和当前项目是否已有更小的 BaseLib 路线。
-- 有价值的类和调查限制持续记录到 `docs/REFERENCE_MODS.md`。
-
-当前 Phase 2B 结论：三个 Reference Mod 都没有发现可直接复用的单个遗物动态 Progress Overlay；当前实现以 BaseLib `ICustomUiModel.CreateCustomUi(Control)` 为主。此前 Reference Mods 调查轮次本身没有修改 StrangeBook UI 或 Gameplay 代码；其后的 Phase 2B 实现已经完成并实机验证。
-
----
-
-# 25. Phase 2C Ancient Side Action 规则
-
-Ancient 的“附魔”入口禁止实现成 `EventOption`。`EventOption` 属于原版 Ancient 叙事选择，会进入 `CurrentOptions`、option index 同步、`EventSynchronizer.ChooseOption`、Event History 和完成状态；附魔入口则是房间内的独立 side action，使用后仍必须允许玩家选择原版 Ancient 选项。
-
-当前 Beta 的可靠开放时机是 `NAncientEventLayout.SetDialogueLineAndAnimate(int lineIndex)`：当 `lineIndex` 到达 `_dialogue.Count - 1` 时，原版隐藏 next button、关闭 dialogue hitbox 并启用 option buttons。本项目只在该方法完成后开放附魔按钮，不轮询文字、不使用 `_Process` 检查对话。
-
-按钮由 `NEventLayout.SetEvent` Postfix 创建并直接挂在 `NAncientEventLayout`，使用相对 Anchor 定位。layout 离开树时按钮自动销毁；节点名检查防止同一 layout 重复创建。Ancient 状态变化触发 `ClearDialogue()` 后按钮立即隐藏，且不修改原版选项。
-
-机会语义为“每个 Ancient encounter、每名玩家一次”，不是“每幕一次”。状态使用 StrangeBook 实例上的 `[SavedProperty] LastAncientEnchantEncounterKey`。key 由 act index、当前 map coord、total floor 与完整 Ancient `ModelId` 组成；不使用跨存档不稳定的 `AbstractRoom.Id`。
-
-本功能的按钮点击是新的玩家操作，不能依赖 `[SavedProperty]` 自动实时广播。多人使用一条必要的 BaseLib `ICustomTargetedMessage`，按当前 `RunLocation` 路由；接收端只用网络层提供的 `senderId` 找到该玩家的 Ancient 和 StrangeBook，并重新校验 Ancient ID 与 encounter key。没有 UI static、全局玩家状态 Dictionary 或每帧同步。
-
-## Phase 2C UI 实机修正与当前稳定状态
-
-历史记录：初版按钮直接使用百分比 Anchor、纯色 `StyleBoxFlat` 和 Button.Text。实机证明该视觉不符合目标，且资源包未包含新 localization 时会把 key 直接显示在按钮上。后续版本改为图片按钮，并经历 ContentContainer、EventOption 索引、可见项筛选和屏幕坐标排序等自动定位尝试；这些自动定位方案现已全部回退，不是当前实现。
-
-当前类名与节点结构是 `AncientEnchantOption : Button -> Control("Visuals") -> TextureRect("Icon")`。TextureRect 从 `MCEnchantingTableAssets.AncientAssets.EnchantButtonPath` 加载 `res://MCEnchantingTable/images/ancient/ancient_enchant_button.png`，使用 `KeepAspectCentered`，子节点忽略鼠标；Button 的 normal、hover、pressed、focus 和 disabled StyleBox 均为空。不使用 `ColorRect`、Panel、Label 或 C# 绘制背景。
-
-按钮父节点仍是全屏 `NAncientEventLayout`。当前稳定位置完全来自 layout 相对 Anchor：`FixedAnchorX = 0.82`、`FixedAnchorY = 0.50`，点击区域 132×132；不依赖 `%ContentContainer`、`OptionsContainer`、`NEventOptionButton`、节点索引、GlobalRect、GlobalPosition、排序、clamp、Resized 或 deferred reposition，也没有 `_Process` 轮询。`Visuals` 基础 Scale 为 1.2；Hover/Press 分别使用原版 Event Option 的 1.01/0.99 比例和 `ui_hover`/`ui_click` 音效，缩放不改变 Anchor 或点击区域。
-
-按钮不设置可见 `Text`，也不创建 Tooltip/Hover 文字。`gameplay_ui/MCENCHANTINGTABLE-ANCIENT_ENCHANT_BUTTON` 的 `zhs = 附魔`、`eng = Enchant` 仍保留，供其他界面或未来用途。发布测试必须使用新生成的 PCK，因为单独 `dotnet build` 只部署 DLL、manifest 和 PDB，不会刷新图片及 localization。
-
-图片资源统一由 `MCEnchantingTableAssets` 分类管理：`RelicAssets.StrangeBookPackedIconPath`、`RelicAssets.StrangeBookBigIconPath`、`AncientAssets.EnchantButtonPath`、`RestSiteAssets.EnchantButtonPath`。业务代码不保存旧路径字符串。
-
-StrangeBook BigIcon 为 256×256 透明 PNG，PackedIcon 为独立的约 85×85 遗物栏资源。`StrangeBook.CustomRelicModel` 的 `PackedIconPath`/outline 指向 packed 文件，`BigIconPath` 与 `BookReward.IconPath` 指向 big 文件。Phase 2B Progress Overlay 继续使用遗物节点内部坐标，不新增另一套 overlay 系统。
-
----
-
-# 26. Phase 2D Rest Site Option
-
-当前 Beta `RestSiteOption.Generate(Player)` 固定生成 Heal、Smith，多人时再生成 Mend，随后调用 `Hook.ModifyRestSiteOptions`。Phase 2D 使用 Generate Postfix 追加 `EnchantRestSiteOption`，并按 `OptionId` 防重复。`CampfireTrade.AddTradeRestSiteOptionPatch` 使用相同的 Generate Postfix 模式，是本轮 Reference Mod 参考；实际 API 与同步结论以 Beta 反编译源码为准。
-
-`NRestSiteRoom.UpdateRestSiteOptions()` 会为列表中的每个 option 调用 `NRestSiteButton.Create(option)`，因此自定义选项自动获得原版按钮场景、焦点导航、hover description、动画和 controller 支持。禁止为 Phase 2D 修改 `NRestSiteRoom` 场景或创建独立 TextureRect 按钮。
-
-`RestSiteOption.Icon` 并非 virtual，而且根据 `OptionId` 自动构造 `ui/rest_site/option_<id>.png`。当前 getter Patch 仅对 `EnchantRestSiteOption` 返回 `MCEnchantingTableAssets.RestSiteAssets.EnchantButtonPath`，实际文件为 `res://MCEnchantingTable/images/rest_site/campfire_enchant_button.png`；`AssetPaths` 同时声明该图片和休息 VFX。按钮继续由原版 `NRestSiteButton` 提供 Outline、Hover、Press、焦点和 controller 行为，不额外绘制 Hover 描边。
-
-不能调用 `HealRestSiteOption.ExecuteRestSiteHeal()`，因为附魔不是 Rest/Heal 行为。`EnchantController.ExecuteRestSiteEnchant()` 只计算 `MaxHp * 0.10m` 并调用通用 `CreatureCmd.Heal`；不调用 `Hook.ModifyRestSiteHealAmount`、`Hook.AfterRestSiteHeal`、`Hook.ModifyRestSiteHealRewards` 或 `RewardsCmd.OfferCustom`。因此 `RegalPillow` 和其他 Rest heal Modifier 不会参与。local VFX 仍复用休息音效、`NRestSmokeVfx` 和 `NDesaturateTransitionVfx`，这些只是表现，不改变效果语义。
-
-`RestSiteSynchronizer.BeginRestSite()` 为每个玩家分别调用 Generate，`ChooseLocalOption(index)` 发送 `OptionIndexChosenMessage` 后只对 LocalPlayer 执行，远端收到消息后按 sender 对应 Player 执行相同 index。只要所有 peer 确定性追加相同 OptionId/顺序，玩家 A 选择附魔、玩家 B 选择休息就是原生支持的，不需要自定义消息。成功后原版写入 `RestSiteChoices` 并按 `ShouldDisableRemainingRestSiteOptions` 完成火堆行动。
-
-本阶段不新增保存字段。Continue 后 Rest Site options 会从当前玩家及 RunState 重新 Generate；已经成功完成的操作依赖原版 room/history/save 流程。
-
-## BookReward 原版遗物飞行动画
-
-原版 `RelicReward.OnSelect()` 只通过 `RelicCmd.Obtain()` 增加遗物；带奖励栏起点的飞行动画实际发生在 `NRewardButton.GetReward()` 选择成功之后：`NRelicInventory.AnimateRelic(claimedRelic, _iconContainer.GlobalPosition)` → `NRelicInventoryHolder.PlayNewlyAcquiredAnimation()`。
-
-BookReward 不能调用 `RelicCmd.Obtain`，因为 StrangeBook 已存在且书籍是资源。`BookRewardAnimationPatch` 在 `NRewardButton.GetReward()` Prefix 同时捕获当前 `NRewardButton` 与其 `_iconContainer`，写入对应 BookReward 的瞬时 UI 引用，不参与序列化。
-
-不能直接对现有 StrangeBook holder 调用 `PlayNewlyAcquiredAnimation()`：该方法会移动 holder 内真实 `_relic.Icon`，正是第一版动画期间遗物栏图标消失的原因。当前实现创建临时 `NRelicInventoryHolder`，将其 global position 和 Control size 对齐真实 holder，隐藏临时 amount/progress overlay，只让临时 Icon 从奖励位置飞回；真实 holder 从不移动或隐藏。飞行动画开始后隐藏完整的 BookReward RewardButton，使其退出 Container 视觉布局；不手动删除按钮，也不使用 Timer 延迟清理。
-
-原版 `NRelicInventory.AnimateRelic()` 是 fire-and-forget，无法保证 `BookCount` 在动画后更新。因此 `BookRewardRelicAnimation` 直接 await 临时 holder 的同一个 public animation，并等待其内部 `_obtainedTween` 的 `Finished` 信号；没有创建新 Tween。完成后才调用 `StrangeBook.AddBooks(Amount)`，随后播放一次原版 relic pickup sound。`OnSelect()` 返回成功后，仍由原版 `NRewardButton` 发出 `RewardClaimed`，并由 `NRewardsScreen.RewardCollectedFrom()` / `RemoveButton()` 完成正式清理。远端 peer 没有本地奖励按钮起点，不播放动画或声音，但仍由现有 `RewardsSetSynchronizer` 执行相同奖励状态变化。
-
-历史记录：旧版为兼容 1254×1254 BigIcon 曾加入运行时 `ImageTexture` 归一化、临时-holder metadata，并短暂尝试 BookReward 专用 Ripple Scale。上述代码以及 `NRelicInventoryHolder.DoFlash()` Prefix 均已全部移除。当前 BigIcon 使用 `RelicAssets.StrangeBookBigIconPath`，奖励栏显示该 256×256 图片；临时 holder 的原版 DoFlash 使用模型的 `PackedIcon`，即 `RelicAssets.StrangeBookPackedIconPath`。当前不 Patch DoFlash，也不修改 Ripple scene、Scale、粒子数量、Curve、Alpha、Duration 或动画速度。
-
----
-
-# 27. Known Limitation — Godot Headless Export 类型扫描日志
-
-Godot Headless Export 执行 `ScriptManagerBridge` 程序集扫描时，可能针对 `MCEnchantingTable.dll` 输出以下 `TypeLoadException`：
-
-```text
-Could not resolve type
-MCEnchantingTable.MCEnchantingTableCode.UI.Enchant.EnchantScreen
-```
-
-该问题来自 Headless Export 环境不包含完整的 StS2 游戏程序集上下文。`EnchantScreen` 依赖游戏程序集中的 UI、Overlay 与卡牌选择类型，因此独立 Headless 扫描可能无法完整解析该类型。
-
-当前确认的影响范围：
-
-- 不影响 `dotnet publish` 完成；
-- 不影响 PCK 生成，导出日志仍会完成 `savepack DONE`；
-- 不代表游戏运行时 Mod 加载失败。
-
-验证方式是实机启动 MCEnchantingTable，并正常进入 `EnchantScreen`。游戏运行时拥有完整的 StS2 与 Mod 依赖程序集上下文，与独立 Headless Export 环境不同。
-
-本限制当前只记录，不修改 `MCEnchantingTable.csproj`、`Private=false` 引用或程序集复制策略。
-
----
-
-## 2026-08-31 Unified Settings v2 + Stable/Beta
-
-本次实现与审计以 [UNIFIED_SETTINGS_V2.md](UNIFIED_SETTINGS_V2.md) 为准；上文旧 Phase 2A/2D 的冻结配置、临时恢复流程是历史记录，不代表 v2 当前实现。
-
-- 继续使用 BaseLib 3.4.5 的同一个 GameplaySettings 注册与 `user://mod_configs/MCEnchantingTable.cfg`。统一文档通过 `GameplayJson` 字符串属性交给 BaseLib 原有原子保存，不创建第二套设置文件。
-- `config/MCEnchantingConfig.json` 升级 schemaVersion=2，并从同一文件嵌入默认资源。DefaultSettingsFactory 是 Reset/Fallback/Migration 的入口。导出 PCK 中仍为 `res://config/MCEnchantingConfig.json`。
-- 六个旧书本配置名只在首次迁移中读取；v1 availableLevels/amountByLevel 转为四个显式 enabled/amount。全关合法，不再从 maxMCLevel 推断。
-- 22 个附魔的 UsesAmount 已比对两版；8 个数值型，14 个固定效果。GOOPY 初始额外格挡为 Amount−1；INKY 在 Stable 有固定额外伤害而 Beta 没有，这不改变它 UsesAmount=false。
-- 单人后续 BookReward 读取当前配置；已创建奖励不重写。多人书本快照保留，新增余数补偿 SavedProperty 和 lobby payload bool；联机双方必须运行同一 Mod 版本。完整 v2 配置 Host 同步仅预留 SerializeGameplaySettings/Fingerprint，不宣称已实现。
-- 火堆/Ancient 使用同一入口兼容适配；默认 10%/0% 独立治疗。没有增加 SaveRun，没有改变已保存卡牌 Amount、EncounterKey、Session seed 或 Loader。
-- 设置页仍在 BaseLib 原滚动页面内，新增分组、22词条四级勾选、Amount编辑和原版确认弹窗。中文/英文通过 settings_ui 本地化。
-- 纯配置隔离测试 90 项通过；两版真实程序集 RNG 各 1000 次相同种子抽样重复通过。两版序列不同，不承诺跨版本随机序列一致。
-- `dotnet build MCEnchantingTable.csproj --no-restore`：两个 Content 均成功，0 warning / 0 error。
-- `dotnet publish MCEnchantingTable.csproj -c ExportRelease`：退出码 0；Stable、Beta Content 构建成功，共享 PCK `savepack DONE`。
-- 发布产物：Beta Content 2026-08-31 23:29:06，Release Content 23:29:07，PCK 23:29:15（本机时区）。Loader/manifest 未改动，保留旧时间；五项部署文件均与发布目录 SHA-256 相同。
-- 直接只读检查 PCK 索引：40 项资源，config JSON schema=2；中英文 settings_ui 含 v2 Reset 文本；未发现源码、测试、docs、Loader 或 artifacts 进入 PCK。
-- 未运行游戏交互测试。两版设置页布局、Reset交互、附魔治疗、已有存档 Continue、SL和配置改动实效仍按报告矩阵待测；原先多人 Rest UI/Ancient结果同步缺陷仍未在本阶段修复。
-
-新增源码：Config/GameplayConfig、DefaultSettingsFactory、UnifiedSettingsUi；Compatibility/GameVersionCompatibility、EnchantEntranceAdapter；Enchanting/Compatibility/EnchantmentMetadata（及 Godot 自动生成的对应 .uid）。
-
-修改源码：GameplaySettings、MCEnchantmentConfig、EnchantCandidateGenerator、BookRulesSnapshot、StrangeBook、RestSiteEnchantController、EnchantRestSiteOption、AncientEnchantController、AncientEnchantOption、两个入口 Patch。另修改 Content.csproj 嵌入同源默认 JSON、默认 config、两份 settings_ui 和设计文档。没有修改 Loader、原版反编译源码或 BaseLib。
+优先保留原版，再压缩间距，最后对整个容器等比缩放。初始测试值为间距 26、每侧安全边距 24、Hover 单侧预留按钮宽度的 5%、缩放下限 0.75。视口和场景变换用于统一坐标，参数待实机调校。极端单行溢出保留安全压缩并每房间报告一次。换行、滚动和分页在验证原版动画、命中及多人索引后另议。官方修复后可删除独立模块、注册、视觉配置、设置入口和文案；无协议或存档迁移。

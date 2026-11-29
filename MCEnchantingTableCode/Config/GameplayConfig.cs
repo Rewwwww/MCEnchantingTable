@@ -8,11 +8,29 @@ namespace MCEnchantingTable.MCEnchantingTableCode.Config;
 public sealed class GameplayConfig
 {
     public int SchemaVersion { get; set; }
+    public ModeSettings Modes { get; set; } = new();
+    public BlitzDropSettings BlitzDrops { get; set; } = new();
     public BookGainSettings BookGain { get; set; } = new();
     public CandidateSettings CandidateGeneration { get; set; } = new();
     public List<EnchantmentSettings> Enchantments { get; set; } = [];
     public EntranceSettings Campfire { get; set; } = new();
     public EntranceSettings Ancient { get; set; } = new();
+}
+
+public sealed class ModeSettings
+{
+    public bool Standard { get; set; } = true;
+    public bool Daily { get; set; } = true;
+    public bool Blitz { get; set; } = true;
+    public bool Dread { get; set; } = true;
+    public bool Custom { get; set; } = true;
+}
+
+public sealed class BlitzDropSettings
+{
+    public int Monster { get; set; } = 1;
+    public int Elite { get; set; } = 2;
+    public int Boss { get; set; } = 2;
 }
 
 public sealed class BookGainSettings
@@ -214,6 +232,9 @@ public static class GameplayConfigCodec
         { if (n >= min && n <= max) return n; warn?.Invoke(key + ": out of range; default restored."); return fallback; }
         float Weight(float n, float fallback, string key)
         { if (float.IsFinite(n) && n >= 0 && n <= 1000) return n; warn?.Invoke(key + ": invalid weight; default restored."); return fallback; }
+        c.BlitzDrops.Monster = Number(c.BlitzDrops.Monster, d.BlitzDrops.Monster, 0, 20, "BlitzDrops.Monster");
+        c.BlitzDrops.Elite = Number(c.BlitzDrops.Elite, d.BlitzDrops.Elite, 0, 20, "BlitzDrops.Elite");
+        c.BlitzDrops.Boss = Number(c.BlitzDrops.Boss, d.BlitzDrops.Boss, 0, 20, "BlitzDrops.Boss");
         var b = c.BookGain; var db = d.BookGain;
         b.Act1NormalCombatsPerReward = Number(b.Act1NormalCombatsPerReward, db.Act1NormalCombatsPerReward, 1, 20, "Act1");
         b.Act2NormalCombatsPerReward = Number(b.Act2NormalCombatsPerReward, db.Act2NormalCombatsPerReward, 1, 20, "Act2");

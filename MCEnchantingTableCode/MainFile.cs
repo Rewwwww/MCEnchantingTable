@@ -36,6 +36,7 @@ public partial class MainFile : Node
 
         harmony.PatchAll(Assembly.GetExecutingAssembly());
         EnchantmentAmountProtocol.ValidateInstallation();
+        UI.Compatibility.AdaptiveRestSiteLayout.Install();
         Logger.Info("MCEnchantingTable Content initialized from " + Assembly.GetExecutingAssembly().Location);
     }
 }

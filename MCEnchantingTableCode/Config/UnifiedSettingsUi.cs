@@ -1,5 +1,6 @@
 using BaseLib.Config;
 using Godot;
+using MCEnchantingTable.MCEnchantingTableCode.UI.Compatibility;
 using MCEnchantingTable.MCEnchantingTableCode.Enchanting.Compatibility;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
@@ -10,6 +11,8 @@ namespace MCEnchantingTable.MCEnchantingTableCode.Config;
 /// <summary>Content of the existing BaseLib settings page; no second menu or persistence.</summary>
 internal static class UnifiedSettingsUi
 {
+    private const int SectionIndent = 20;
+
     private static LocString Loc(string key) => new("settings_ui", "MCENCHANTINGTABLE-V2." + key);
     private static string Text(string key) => Loc(key).GetFormattedText();
     private static string FormatText(string key, params (string Name, string Value)[] values)
@@ -49,27 +52,65 @@ internal static class UnifiedSettingsUi
             var label = section.FindChildren("*", "", true, false).OfType<RichTextLabel>().Single();
             ConfigureText(label);
             label.Text = "[b]" + title + "[/b]";
-            label.AddThemeFontSizeOverride("normal_font_size", 28);
-            label.AddThemeFontSizeOverride("bold_font_size", 28);
+            int titleSize = owner == body ? 28 : 24;
+            label.AddThemeFontSizeOverride("normal_font_size", titleSize);
+            label.AddThemeFontSizeOverride("bold_font_size", titleSize);
             for (Node? node = label.GetParent(); node is Control control && node != section; node = node.GetParent())
                 control.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
             section.OnToggled += value => expanded[key] = value;
-            owner.AddChild(section);
+            if (owner == body)
+                owner.AddChild(section);
+            else
+            {
+                var indent = new MarginContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+                indent.AddThemeConstantOverride("margin_left", SectionIndent);
+                owner.AddChild(indent);
+                indent.AddChild(section);
+            }
             return section.ContentContainer;
         }
 
-        var progress = Section(body, "progress", Text("normalProgress"));
-        var drops = Section(body, "drops", Text("bookDrops"));
+        var modes = Section(body, "modes", Text("modes"));
+        foreach (var property in typeof(ModeSettings).GetProperties())
+        {
+            Toggle(settings, modes, Text("mode" + property.Name),
+                (bool)property.GetValue(GameplaySettings.LocalCurrent.Modes)!,
+                value => settings.Edit(config => property.SetValue(config.Modes, value)));
+        }
+        var customHint = new Label
+        {
+            Text = Text("customModeHint"),
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            Modulate = new Color(1, 1, 1, 0.7f)
+        };
+        customHint.AddThemeFontSizeOverride("font_size", 18);
+        modes.AddChild(customHint);
+        var dropRules = Section(body, "bookDropRules", Text("bookDropRules"));
+        var standard = Section(dropRules, "standardDropRules", Text("standardDropRules"));
         foreach (string name in new[] { nameof(BookGainSettings.Act1NormalCombatsPerReward), nameof(BookGainSettings.Act2NormalCombatsPerReward), nameof(BookGainSettings.Act3NormalCombatsPerReward), nameof(BookGainSettings.NormalCombatBookRewardAmount), nameof(BookGainSettings.EliteBookRewardAmount), nameof(BookGainSettings.BossBookRewardAmount) })
         {
             var property = typeof(BookGainSettings).GetProperty(name)!;
-            Number(settings, name.Contains("PerReward", StringComparison.Ordinal) ? progress : drops, Text(name), (int)property.GetValue(GameplaySettings.LocalCurrent.BookGain)!,
+            Number(settings, standard, Text(name), (int)property.GetValue(GameplaySettings.LocalCurrent.BookGain)!,
                 name.Contains("PerReward", StringComparison.Ordinal) ? 1 : 0, 20, 1,
                 n => settings.Edit(c => property.SetValue(c.BookGain, (int)n)));
         }
-        Toggle(settings, drops, Text("remainder"), GameplaySettings.LocalCurrent.BookGain.RemainderCompensation,
+        Toggle(settings, standard, Text("remainder"), GameplaySettings.LocalCurrent.BookGain.RemainderCompensation,
             b => settings.Edit(c => c.BookGain.RemainderCompensation = b));
 
+        var blitz = Section(dropRules, "blitzDropRules", Text("modeBlitz"));
+        foreach (var property in typeof(BlitzDropSettings).GetProperties())
+        {
+            string labelKey = property.Name switch
+            {
+                nameof(BlitzDropSettings.Monster) => nameof(BookGainSettings.NormalCombatBookRewardAmount),
+                nameof(BlitzDropSettings.Elite) => nameof(BookGainSettings.EliteBookRewardAmount),
+                nameof(BlitzDropSettings.Boss) => nameof(BookGainSettings.BossBookRewardAmount),
+                _ => throw new InvalidOperationException($"No book drop label for {property.Name}.")
+            };
+            Number(settings, blitz, Text(labelKey),
+                (int)property.GetValue(GameplaySettings.LocalCurrent.BlitzDrops)!, 0, 20, 1,
+                value => settings.Edit(config => property.SetValue(config.BlitzDrops, (int)value)));
+        }
         var candidates = Section(body, "candidates", Text("candidates"));
         for (int bandIndex = 0; bandIndex < GameplaySettings.LocalCurrent.CandidateGeneration.BookCountBands.Count; bandIndex++)
         {
@@ -130,8 +171,11 @@ internal static class UnifiedSettingsUi
                 }
             }
         }
-        var repeatWeights = Section(body, "repeatWeights", Text("repeatWeights"), collapsed: true);
-        Header(repeatWeights, Text("repeatWeightDescription"), 22);
+        var repeatWeights = Section(candidates, "repeatWeights", Text("repeatWeights"), collapsed: true);
+        var repeatHint = ModConfig.CreateRawLabelControl(Text("repeatWeightDescription"), 22);
+        ConfigureText(repeatHint);
+        repeatHint.Modulate = new Color(1, 1, 1, 0.7f);
+        repeatWeights.AddChild(repeatHint);
         foreach (string name in new[] { nameof(RepeatWeightSettings.SecondOccurrence), nameof(RepeatWeightSettings.ThirdAndLaterOccurrence) })
         {
             var property = typeof(RepeatWeightSettings).GetProperty(name)!;
@@ -160,6 +204,12 @@ internal static class UnifiedSettingsUi
         }
         var entrances = Section(body, "entrances", Text("entrances"));
         Entrance("campfire", c => c.Campfire);
+        Toggle(settings, entrances, Text("adaptiveRestLayout"), RestSiteVisualSettings.Enabled,
+            RestSiteVisualSettings.SetEnabled);
+        var layoutHint = ModConfig.CreateRawLabelControl(Text("adaptiveRestLayoutHint"), 18);
+        ConfigureText(layoutHint);
+        layoutHint.Modulate = new Color(1, 1, 1, 0.7f);
+        entrances.AddChild(layoutHint);
         Entrance("ancient", c => c.Ancient);
         void Entrance(string key, Func<GameplayConfig, EntranceSettings> section)
         {
@@ -179,6 +229,7 @@ internal static class UnifiedSettingsUi
             if (await popup.WaitForConfirmation(Loc("resetBody"), Loc("resetTitle"), Loc("cancel"), Loc("restore")))
             {
                 settings.ResetAll();
+                RestSiteVisualSettings.SetEnabled(true);
                 QueueRebuild();
             }
         });

@@ -49,7 +49,11 @@ public sealed class StrangeBook : CustomRelicModel, ICustomUiModel
 
     public override List<(string, string)>? Localization => null;
 
+#if STS2_BETA
+    protected override bool IsAllowedInternal(IRunState runState) => false;
+#else
     public override bool IsAllowed(IRunState runState) => false;
+#endif
 
     [SavedProperty]
     public int BookCount
@@ -129,9 +133,7 @@ public sealed class StrangeBook : CustomRelicModel, ICustomUiModel
     [SavedProperty] public bool RemainderCompensation { get; private set; } = BookRulesSnapshot.Defaults.RemainderCompensation;
     [SavedProperty] public string SessionGameplayConfigJson { get; private set; } = string.Empty;
 
-    public BookRulesSnapshot Rules => !RunManager.Instance.NetService.Type.IsMultiplayer()
-        ? BookRulesSnapshot.FromGlobalSettings()
-        : new BookRulesSnapshot(
+    public BookRulesSnapshot Rules => new BookRulesSnapshot(
         Act1NormalCombatsPerReward,
         Act2NormalCombatsPerReward,
         Act3NormalCombatsPerReward,
@@ -157,6 +159,7 @@ public sealed class StrangeBook : CustomRelicModel, ICustomUiModel
     {
         AssertMutable();
         SessionGameplayConfigJson = json;
+        _savedGameplayConfig = null;
     }
 
     public void CreateCustomUi(Control toAdd)
@@ -165,6 +168,12 @@ public sealed class StrangeBook : CustomRelicModel, ICustomUiModel
         toAdd.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         toAdd.AddChild(new StrangeBookProgressOverlay(this));
     }
+
+    internal BlitzDropSettings RunBlitzDrops =>
+        (_savedGameplayConfig ??= GameplayConfigCodec.Load(SessionGameplayConfigJson,
+            DefaultSettingsFactory.CreateDefaultConfig())).BlitzDrops;
+
+    private GameplayConfig? _savedGameplayConfig;
 
     public bool TryGetProgressDisplay(out int current, out int required)
     {
@@ -178,6 +187,9 @@ public sealed class StrangeBook : CustomRelicModel, ICustomUiModel
 
         current = NormalCombatProgress;
         required = Rules.GetNormalCombatsPerReward(Owner.RunState.CurrentActIndex);
+#if STS2_BETA
+        if (Owner.RunState.GameMode == GameMode.Blitz) required = 1;
+#endif
         return true;
     }
 

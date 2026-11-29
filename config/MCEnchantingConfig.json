@@ -1,5 +1,7 @@
 {
   "schemaVersion": 2,
+  "modes": { "standard": true, "daily": true, "blitz": true, "dread": true, "custom": true },
+  "blitzDrops": { "monster": 1, "elite": 2, "boss": 2 },
   "bookGain": {
     "act1NormalCombatsPerReward": 1,
     "act2NormalCombatsPerReward": 2,

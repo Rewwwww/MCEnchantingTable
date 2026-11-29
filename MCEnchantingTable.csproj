@@ -1,29 +1,28 @@
 <Project Sdk="Godot.NET.Sdk/4.5.1" InitialTargets="CheckDependencyPaths">
   <Import Project=".\Sts2PathDiscovery.props" />
   <PropertyGroup>
-    <TargetFramework>net9.0</TargetFramework><AssemblyName>MCEnchantingTable</AssemblyName><RootNamespace>MCEnchantingTable.Loader</RootNamespace><Version>0.1.5</Version><AssemblyVersion>0.1.5.0</AssemblyVersion><FileVersion>0.1.5.0</FileVersion><InformationalVersion>0.1.5</InformationalVersion>
+    <TargetFramework>net9.0</TargetFramework><AssemblyName>MCEnchantingTable</AssemblyName><RootNamespace>MCEnchantingTable.Loader</RootNamespace><Version>0.1.6</Version><AssemblyVersion>0.1.6.0</AssemblyVersion><FileVersion>0.1.6.0</FileVersion><InformationalVersion>0.1.6</InformationalVersion>
     <ImplicitUsings>true</ImplicitUsings><Nullable>enable</Nullable><GodotDisabledSourceGenerators>GodotPluginsInitializer</GodotDisabledSourceGenerators><NoWarn>$(NoWarn);MSB3270</NoWarn>
-    <BetaSts2DataDir Condition="'$(BetaSts2DataDir)' == ''">$(MSBuildProjectDirectory)\..\Game_Resources\StS2_Decompiled_Beta_v0.111\.godot\mono\temp\bin\Debug</BetaSts2DataDir>
-    <ReleaseSts2DataDir Condition="'$(ReleaseSts2DataDir)' == ''">$(MSBuildProjectDirectory)\..\Game_Resources\StS2_Decompiled_Stable_v0.107\.godot\mono\temp\bin\Debug</ReleaseSts2DataDir>
-    <SharedGameDataDir Condition="'$(SharedGameDataDir)' == ''">$(Sts2DataDir)</SharedGameDataDir>
+    <BetaSts2DataDir Condition="'$(BetaSts2DataDir)' == ''">$(MSBuildProjectDirectory)\..\Game_Resources\StS2_Decompiled_Beta_v0.114\.godot\mono\temp\bin\Debug</BetaSts2DataDir>
+    <ReleaseSts2DataDir Condition="'$(ReleaseSts2DataDir)' == ''">$(MSBuildProjectDirectory)\..\Game_Resources\StS2_Decompiled_Stable_v0.111.1\.godot\mono\temp\bin\Debug</ReleaseSts2DataDir>
     <VariantBuildRoot>$(MSBuildProjectDirectory)\artifacts\variants\$(Configuration)</VariantBuildRoot>
     <PackageRoot>$(MSBuildProjectDirectory)\artifacts\publish\MCEnchantingTable</PackageRoot>
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="sts2"><HintPath>$(ReleaseSts2DataDir)\sts2.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="0Harmony"><HintPath>$(SharedGameDataDir)\0Harmony.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="GodotSharp"><HintPath>$(SharedGameDataDir)\GodotSharp.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="0Harmony"><HintPath>$(ReleaseSts2DataDir)\0Harmony.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="GodotSharp"><HintPath>$(ReleaseSts2DataDir)\GodotSharp.dll</HintPath><Private>false</Private></Reference>
     <Compile Remove="MCEnchantingTableCode\**\*.cs" /><Compile Remove="MCEnchantingTable\**\*.cs" />
     <EmbeddedResource Remove="MCEnchantingTable\**" /><None Include="MCEnchantingTable.json" /><None Include="mc-enchanting-variants.manifest" /><None Include="project.godot" /><None Include="MCEnchantingTable\**" />
   </ItemGroup>
   <Target Name="CheckDependencyPaths">
     <Error Text="Beta sts2.dll was not found at '$(BetaSts2DataDir)'." Condition="!Exists('$(BetaSts2DataDir)\sts2.dll')" />
     <Error Text="Release sts2.dll was not found at '$(ReleaseSts2DataDir)'." Condition="!Exists('$(ReleaseSts2DataDir)\sts2.dll')" />
-    <Error Text="Shared game dependencies were not found at '$(SharedGameDataDir)'." Condition="!Exists('$(SharedGameDataDir)\0Harmony.dll') Or !Exists('$(SharedGameDataDir)\GodotSharp.dll')" />
+    <Error Text="Stable game dependencies were not found at '$(SharedGameDataDir)'." Condition="!Exists('$(ReleaseSts2DataDir)\0Harmony.dll') Or !Exists('$(ReleaseSts2DataDir)\GodotSharp.dll')" />
   </Target>
   <Target Name="BuildContentVariants" BeforeTargets="Build">
-    <MSBuild Projects="$(MSBuildProjectDirectory)\MCEnchantingTable.Content.csproj" Targets="Restore;Build" BuildInParallel="false" Properties="Configuration=$(Configuration);StS2Target=Beta;BetaSts2DataDir=$(BetaSts2DataDir);ReleaseSts2DataDir=$(ReleaseSts2DataDir);SharedGameDataDir=$(SharedGameDataDir);OutputPath=$(VariantBuildRoot)\beta\;BaseIntermediateOutputPath=$(MSBuildProjectDirectory)\.variant-obj\beta\" />
-    <MSBuild Projects="$(MSBuildProjectDirectory)\MCEnchantingTable.Content.csproj" Targets="Restore;Build" BuildInParallel="false" Properties="Configuration=$(Configuration);StS2Target=Release;BetaSts2DataDir=$(BetaSts2DataDir);ReleaseSts2DataDir=$(ReleaseSts2DataDir);SharedGameDataDir=$(SharedGameDataDir);OutputPath=$(VariantBuildRoot)\release\;BaseIntermediateOutputPath=$(MSBuildProjectDirectory)\.variant-obj\release\" />
+    <MSBuild Projects="$(MSBuildProjectDirectory)\MCEnchantingTable.Content.csproj" Targets="Restore;Build" BuildInParallel="false" Properties="Configuration=$(Configuration);StS2Target=Beta;BetaSts2DataDir=$(BetaSts2DataDir);ReleaseSts2DataDir=$(ReleaseSts2DataDir);OutputPath=$(VariantBuildRoot)\beta\;BaseIntermediateOutputPath=$(MSBuildProjectDirectory)\.variant-obj\beta\" />
+    <MSBuild Projects="$(MSBuildProjectDirectory)\MCEnchantingTable.Content.csproj" Targets="Restore;Build" BuildInParallel="false" Properties="Configuration=$(Configuration);StS2Target=Release;BetaSts2DataDir=$(BetaSts2DataDir);ReleaseSts2DataDir=$(ReleaseSts2DataDir);OutputPath=$(VariantBuildRoot)\release\;BaseIntermediateOutputPath=$(MSBuildProjectDirectory)\.variant-obj\release\" />
   </Target>
   <Target Name="AssembleVariantPackage" AfterTargets="Publish">
     <RemoveDir Directories="$(PackageRoot)" /><MakeDir Directories="$(PackageRoot)\lib\beta;$(PackageRoot)\lib\release" />

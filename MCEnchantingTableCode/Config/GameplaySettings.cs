@@ -29,6 +29,23 @@ public sealed class GameplaySettings : SimpleModConfig
         }
     }
 
+    internal static ThirdPartyPreferences LocalThirdParty { get; private set; } = new();
+
+    [ConfigHideInUI]
+    public static string ThirdPartyJson
+    {
+        get => LocalThirdParty.Serialize();
+        set => LocalThirdParty = ThirdPartyPreferences.Read(value,
+            message => MainFile.Logger.Warn("Third-party preferences: " + message));
+    }
+
+    internal void EditThirdParty(Action<ThirdPartyPreferences> edit)
+    {
+        edit(LocalThirdParty);
+        Changed();
+        Save();
+    }
+
     public GameplaySettings()
     {
         // base.Init has already loaded old property names, if present.
@@ -45,7 +62,7 @@ public sealed class GameplaySettings : SimpleModConfig
         }
         LegacyValues.Clear();
         // Legacy aliases are read once, never written back as a parallel configuration.
-        ConfigProperties.RemoveAll(property => property.Name != nameof(GameplayJson));
+        ConfigProperties.RemoveAll(property => property.Name is not (nameof(GameplayJson) or nameof(ThirdPartyJson)));
         Save();
     }
 
@@ -77,6 +94,7 @@ public sealed class GameplaySettings : SimpleModConfig
 
     internal void ResetAll()
     {
+        LocalThirdParty = new();
         _local = DefaultSettingsFactory.CreateDefaultConfig();
         Revision++;
         Changed();

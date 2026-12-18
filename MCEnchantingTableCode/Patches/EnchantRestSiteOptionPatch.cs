@@ -3,6 +3,7 @@ using MCEnchantingTable.MCEnchantingTableCode.Compatibility;
 using HarmonyLib;
 using MCEnchantingTable.MCEnchantingTableCode.Assets;
 using MCEnchantingTable.MCEnchantingTableCode.RestSite;
+using MCEnchantingTable.MCEnchantingTableCode.Enchanting;
 using MegaCrit.Sts2.Core.Assets;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Entities.RestSite;
@@ -26,11 +27,18 @@ internal static class EnchantRestSiteOptionPatch
             __result.Add(new CloneRestSiteOption(player));
         }
 
-        if (EnchantEntranceAdapter.CanShowCampfireEnchant() &&
+        if (EnchantEntranceAdapter.CanShowCampfireEnchant(player) &&
             player.Relics.OfType<MCEnchantingTable.MCEnchantingTableCode.Models.StrangeBook>().Any() &&
             __result.All(option => option.OptionId != EnchantRestSiteOption.Id))
         {
             __result.Add(EnchantEntranceAdapter.CreateCampfireEnchantOption(player));
+        }
+
+        if (EnchantRunSave.IsRestCheckpoint(player))
+        {
+            var used = player.RunState.CurrentMapPointHistoryEntry?.GetEntry(player.NetId).RestSiteChoices;
+            __result.RemoveAll(option => used?.Contains(option.OptionId) == true ||
+                option.OptionId == EnchantRestSiteOption.Id && RestSiteEnchantController.IsOpportunityUsed(player));
         }
     }
 

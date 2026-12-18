@@ -1,4 +1,5 @@
 using MegaCrit.Sts2.Core.Models;
+using MCEnchantingTable.MCEnchantingTableCode.Enchanting.ThirdParty;
 using MegaCrit.Sts2.Core.Random;
 using MCEnchantingTable.MCEnchantingTableCode.Enchanting.Compatibility;
 
@@ -6,30 +7,62 @@ namespace MCEnchantingTable.MCEnchantingTableCode.Enchanting;
 
 internal sealed class EnchantCandidateGenerator
 {
+    internal static bool HasCandidate(CardModel card, int bookCount, ThirdPartyPool? pool)
+        => HasCandidateWithRules(card, bookCount, pool, MCEnchantmentConfig.Current);
+
+    internal static bool HasCandidateWithRules(CardModel card, int bookCount, ThirdPartyPool? pool,
+        MCEnchantmentConfig.RuntimeConfig config)
+    {
+        var slots = config.GetBand(Math.Max(0, bookCount)).Slots;
+        for (int slot = 0; slot < slots.Count; slot++)
+        {
+            if (slots[slot].LevelWeights.Keys.Any(level => config.Entries.Any(entry =>
+                    IsLegalVanilla(entry, card, level, config.RepeatWeights.FirstOccurrence))) ||
+                pool is { Count: > 0 } && pool.HasCandidate(card, bookCount, slot, null))
+                return true;
+        }
+        return false;
+    }
+
     public IReadOnlyList<MCEnchantmentCandidate> Generate(
         CardModel card,
         int bookCount,
-        Rng rng)
+        Rng rng,
+        ThirdPartyPool? thirdPartyPool = null)
+        => GenerateWithRules(card, bookCount, rng, thirdPartyPool, MCEnchantmentConfig.Current);
+
+    internal IReadOnlyList<MCEnchantmentCandidate> GenerateWithRules(CardModel card, int bookCount, Rng rng,
+        ThirdPartyPool? thirdPartyPool, MCEnchantmentConfig.RuntimeConfig config)
     {
-        MCEnchantmentConfig.RuntimeConfig config = MCEnchantmentConfig.Current;
         IReadOnlyList<MCEnchantmentLevel> levels = RollSlotLevels(bookCount, rng, config);
         List<MCEnchantmentCandidate> results = new(levels.Count);
         Dictionary<ModelId, int> selectedNameCounts = [];
 
-        foreach (MCEnchantmentLevel level in levels)
+        if (thirdPartyPool is { Count: 0 }) thirdPartyPool = null;
+        int successes = 0;
+        HashSet<string> selectedIds = new(StringComparer.Ordinal);
+        for (int slot = 0; slot < levels.Count; slot++)
         {
-            List<MCEnchantmentConfig.Entry> legalEntries = MCEnchantmentConfig.Entries
+            MCEnchantmentLevel level = levels[slot];
+            var legalEntries = config.Entries
                 .Where(entry =>
-                    entry.TryGetAmount(level, out _) &&
-                    GetWeight(entry, selectedNameCounts, config.RepeatWeights) > 0 &&
-                    entry.CanonicalModel.CanEnchant(card) &&
-                    IsMcCompatible(entry, card) &&
+                    IsLegalVanilla(entry, card, level, GetRepeatMultiplier(
+                        selectedNameCounts.GetValueOrDefault(entry.ModelId), config.RepeatWeights)) &&
                     results.All(candidate =>
                         candidate.EnchantmentModelId != entry.ModelId ||
                         candidate.Level != level))
                 .OrderBy(entry => entry.ModelId.Entry, StringComparer.Ordinal)
                 .ToList();
 
+            if (thirdPartyPool?.TryRoll(card, bookCount, slot, successes, selectedIds, rng,
+                    hasVanilla: legalEntries.Count > 0) is { } thirdParty)
+            {
+                results.Add(new(thirdParty.ModelId, default, thirdParty.InputAmount, "", "", "")
+                    { ThirdParty = thirdParty, Slot = slot });
+                selectedIds.Add(thirdParty.Identity.Id);
+                successes++;
+                continue;
+            }
             if (legalEntries.Count == 0)
             {
                 continue;
@@ -52,27 +85,18 @@ internal sealed class EnchantCandidateGenerator
                 amount,
                 $"{keyBase}.title",
                 $"{keyBase}.description",
-                selected.IconPath));
+                selected.IconPath) { Slot = slot });
+            if (thirdPartyPool is not null) selectedIds.Add(selected.ModelId.ToString());
         }
 
         return results;
     }
 
-    private static bool IsMcCompatible(
-        MCEnchantmentConfig.Entry definition,
-        CardModel card)
-    {
-        CompatibilityResult result = MCEnchantCompatibility.Evaluate(definition, card);
-        if (result.IsAllowed)
-        {
-            return true;
-        }
-
-        MainFile.Logger.Debug(
-            $"MC enchantment candidate rejected: Card={card.Id}, " +
-            $"Enchantment={definition.ModelId.Entry}, Reason={result.Reason}");
-        return false;
-    }
+    private static bool IsLegalVanilla(MCEnchantmentConfig.Entry entry, CardModel card,
+        MCEnchantmentLevel level, float repeatMultiplier) =>
+        entry.TryGetAmount(level, out _) && entry.BaseWeight * repeatMultiplier > 0 &&
+        ThirdPartyCandidate.CheckStandardCard(entry.CanonicalModel, card) is null &&
+        MCEnchantCompatibility.CanEnchantSafely(entry, card);
 
     internal static IReadOnlyList<MCEnchantmentLevel> RollSlotLevels(
         int bookCount,
@@ -92,13 +116,15 @@ internal sealed class EnchantCandidateGenerator
         IReadOnlyDictionary<ModelId, int> selectedNameCounts,
         MCEnchantmentConfig.RepeatWeights repeatWeights)
     {
-        int previousSelections = selectedNameCounts.GetValueOrDefault(entry.ModelId);
-        float repeatMultiplier = previousSelections switch
+        return entry.BaseWeight * GetRepeatMultiplier(
+            selectedNameCounts.GetValueOrDefault(entry.ModelId), repeatWeights);
+    }
+
+    private static float GetRepeatMultiplier(int previousSelections, MCEnchantmentConfig.RepeatWeights repeatWeights) =>
+        previousSelections switch
         {
             0 => repeatWeights.FirstOccurrence,
             1 => repeatWeights.SecondOccurrence,
             _ => repeatWeights.ThirdAndLaterOccurrence,
         };
-        return entry.BaseWeight * repeatMultiplier;
-    }
 }

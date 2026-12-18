@@ -1,0 +1,277 @@
+using MegaCrit.Sts2.Core.Commands;
+using MegaCrit.Sts2.Core.Entities.Cards;
+using MegaCrit.Sts2.Core.Models;
+
+namespace Fixtures;
+
+internal sealed class Fixed : EnchantmentModel;
+internal sealed class Multi : EnchantmentModel;
+internal sealed class Ranged : EnchantmentModel;
+internal sealed class Unknown : EnchantmentModel
+{
+    public override bool ShowAmount => Amount > 0;
+    public override int EnchantPlayCount(int count) => count + Amount;
+}
+internal sealed class Blocked : EnchantmentModel
+{
+    public override bool CanEnchant(CardModel card) => false;
+}
+
+internal static class Native
+{
+    internal static void Simple(CardModel card) => CardCmd.Enchant<Fixed>(card, 1m);
+    internal static void First(CardModel card) => CardCmd.Enchant<Multi>(card, 0m);
+    internal static void Second(CardModel card) => CardCmd.Enchant<Multi>(card, 5m);
+    internal static void Range(CardModel card, MegaCrit.Sts2.Core.Random.Rng rng) =>
+        CardCmd.Enchant<Ranged>(card, rng.NextInt(1, 1_000_001));
+    internal static void Dynamic(CardModel card, decimal amount) => CardCmd.Enchant<Unknown>(card, amount);
+}
+
+
+internal sealed class DefaultPure : EnchantmentModel
+{
+    protected override void OnEnchant()
+    {
+        if (Amount <= 0) Amount = 4;
+    }
+}
+
+internal sealed class Failing : EnchantmentModel
+{
+    protected override void OnEnchant() => throw new InvalidOperationException("fixture failure");
+}
+
+internal sealed class DefaultWithBattleHelper : EnchantmentModel
+{
+    protected override void OnEnchant()
+    {
+        if (Amount <= 0) Amount = 7;
+    }
+
+    public override Task OnPlay(MegaCrit.Sts2.Core.GameActions.Multiplayer.PlayerChoiceContext context,
+        MegaCrit.Sts2.Core.Entities.Cards.CardPlay? play) => Task.Delay(1);
+}
+
+internal sealed class DefaultWithOpaqueLabel : EnchantmentModel
+{
+    public override int DisplayAmount => Environment.TickCount;
+
+    protected override void OnEnchant()
+    {
+        if (Amount <= 0) Amount = 7;
+    }
+}
+
+internal sealed class DefaultWithSavedCounter : EnchantmentModel
+{
+    [MegaCrit.Sts2.Core.Saves.Runs.SavedProperty]
+    public int Counter { get; set; } = 3;
+
+    protected override void OnEnchant()
+    {
+        if (Amount <= 0) Amount = 7;
+    }
+}
+
+internal sealed class DefaultWithExternalCounter : EnchantmentModel
+{
+    [MegaCrit.Sts2.Core.Saves.Runs.SavedProperty]
+    public int Counter { get; set; }
+
+    protected override void OnEnchant()
+    {
+        if (Amount <= 0) Amount = 7;
+    }
+}
+
+internal sealed class DefaultWithSavedDisplay : EnchantmentModel
+{
+    private int _counter;
+    private int _display;
+    [MegaCrit.Sts2.Core.Saves.Runs.SavedProperty]
+    public int Counter { get => _counter; set { _counter = value; _display = value + 1; } }
+    protected override void OnEnchant() { if (Amount <= 0) Amount = 7; }
+}
+
+internal static class ExternalCounterInitializer
+{
+    internal static void Initialize(DefaultWithExternalCounter model) => model.Counter = 21;
+}
+
+internal sealed class DefaultWithMutatingEligibility : EnchantmentModel
+{
+    private int _checks;
+    public override bool CanEnchant(CardModel card) => ++_checks > 0;
+
+    protected override void OnEnchant()
+    {
+        if (Amount <= 0) Amount = 7;
+    }
+}
+
+internal sealed class DefaultWithPostEntryHook : EnchantmentModel
+{
+    protected override void OnEnchant()
+    {
+        if (Amount <= 0) Amount = 7;
+    }
+
+    public override Task AfterCardEnteredCombat(CardModel card) => Task.Delay(1);
+}
+
+internal sealed class DefaultWithBattleCallInPreview : EnchantmentModel
+{
+    protected override void OnEnchant()
+    {
+        if (Amount <= 0) Amount = 7;
+    }
+
+    public override Task AfterCardEnteredCombat(CardModel card) => Task.Delay(1);
+
+    public override void RecalculateValues() => _ = AfterCardEnteredCombat(Card!);
+}
+
+internal class FixedWithBattleValue : EnchantmentModel
+{
+    public override CardLocation ModifyCardPlayResultLocation(CardModel card, bool isAutoPlay, ResourceInfo resources,
+        CardLocation location) => new(location.player, PileType.Draw, location.position);
+}
+
+internal sealed class FixedWithBattleValueInPreview : FixedWithBattleValue
+{
+    public override int DisplayAmount =>
+        (int)ModifyCardPlayResultLocation(Card!, false, default, default).pileType;
+}
+
+internal sealed class OptionalResourceEffect : EnchantmentModel
+{
+    public override CardLocation ModifyCardPlayResultLocation(CardModel card, bool isAutoPlay, ResourceInfo resources,
+        CardLocation location) => resources.StarValue == 0 ? location : new(location.player, PileType.Draw, location.position);
+}
+
+internal sealed class PureCostProjection : EnchantmentModel
+{
+    protected override void OnEnchant() => Card!.EnergyCost.UpgradeBy(-1);
+}
+internal sealed class OpaqueCostProjection : EnchantmentModel
+{
+    protected override void OnEnchant()
+    {
+        Card!.EnergyCost.UpgradeBy(-1);
+        _ = Task.Delay(1);
+    }
+}
+
+internal sealed class PreviewCloneTrap : CardModel
+{
+    internal static bool RejectClone;
+    internal static int CloneCalls;
+    public PreviewCloneTrap() : base(1, CardType.Attack, CardRarity.Basic, TargetType.AnyEnemy) { }
+    protected override void DeepCloneFields()
+    {
+        CloneCalls++;
+        if (RejectClone) throw new InvalidOperationException("Third-party clone callback must not run for preview");
+        base.DeepCloneFields();
+    }
+}
+
+internal sealed class NativeSelective : EnchantmentModel
+{
+    internal static bool Allowed = true;
+    public override bool CanEnchantCardType(CardType cardType) => false;
+    public override bool CanEnchant(CardModel card) => Allowed;
+}
+internal sealed class ThrowingEligibility : EnchantmentModel
+{
+    public override bool CanEnchant(CardModel card) => throw new InvalidOperationException("eligibility fixture");
+}
+internal sealed class SpecialTarget : CardModel
+{
+    public SpecialTarget() : base(-1, CardType.Status, CardRarity.Common, TargetType.None) { }
+}
+
+internal sealed class ThrowingTagsCard : CardModel
+{
+    public ThrowingTagsCard() : base(1, CardType.Skill, CardRarity.Common, TargetType.Self) { }
+    public override IEnumerable<CardTag> Tags => throw new InvalidOperationException("custom card tags fixture");
+}
+internal sealed class RuntimeResult : EnchantmentModel
+{
+    public static int Calls;
+    public static int Result;
+    protected override void OnEnchant() { Calls++; Amount = Result; }
+}
+internal sealed class ComplexDefault : EnchantmentModel
+{
+    protected override void OnEnchant() { if (Amount <= 0) Amount = 3; Amount += Card!.IsUpgraded ? 2 : 1; }
+}
+internal sealed class PermanentWrite : EnchantmentModel
+{
+    public static int Resource;
+    public override bool CanEnchant(CardModel card) { Resource++; return true; }
+}
+internal sealed class OnlyDisplay : EnchantmentModel
+{
+    public override int DisplayAmount => Amount + 2;
+}
+internal sealed class NeverSelectable : EnchantmentModel
+{
+    public override bool IsMock => true;
+}
+internal sealed class Late : EnchantmentModel;
+internal sealed class Unrelated : EnchantmentModel
+{
+    public override int EnchantPlayCount(int count) => count + Amount;
+}
+internal static class EligibilityPatch
+{
+    internal static void Postfix(ref bool __result) => __result = true;
+}
+internal sealed class SelectedZero : EnchantmentModel
+{
+    public override int EnchantPlayCount(int count) => count + Amount;
+}
+internal static class RegistryFixture
+{
+    private static readonly Type[] Selectable = [typeof(SelectedZero)];
+    private static bool Allowed(CardModel card, EnchantmentModel model) => model.CanEnchant(card);
+    private static EnchantmentModel Grant(CardModel card, EnchantmentModel model, decimal amount)
+    {
+        if (!Allowed(card, model)) return null!;
+        card.EnchantInternal(model, amount);
+        model.ApplyInternal(card, amount);
+        return model;
+    }
+    internal static EnchantmentModel Acquire(CardModel card, EnchantmentModel model) => Grant(card, model, decimal.Zero);
+    internal static Type Choose(CardModel card, MegaCrit.Sts2.Core.Random.Rng rng)
+    {
+        var list = Selectable.Where(type => Allowed(card, (EnchantmentModel)Activator.CreateInstance(type)!)).ToArray();
+        return list[rng.NextInt(list.Length)];
+    }
+}
+internal sealed class CacheLookup : EnchantmentModel
+{
+    private static Type? _cached;
+    public override bool CanEnchant(CardModel card) => (_cached ??= card.GetType()) != null;
+}
+internal sealed class WritesGold : EnchantmentModel
+{
+    public override bool CanEnchant(CardModel card) { card.Owner!.Gold++; return true; }
+}
+internal sealed class SelectedCard : EnchantmentModel;
+internal sealed class ConditionalValue : EnchantmentModel;
+internal static class InputFixture
+{
+    internal static void Acquire(CardModel? card)
+    {
+        if (card != null) CardCmd.Enchant<SelectedCard>(card, 1m);
+    }
+    internal static void Conditional(CardModel card) =>
+        CardCmd.Enchant<ConditionalValue>(card, card.IsUpgraded ? 1m : 2m);
+}
+internal sealed class SerializedInput : EnchantmentModel
+{
+    [MegaCrit.Sts2.Core.Saves.Runs.SavedProperty]
+    public string Payload { get; set; } = "";
+    protected override void OnEnchant() => GC.KeepAlive(Payload);
+}

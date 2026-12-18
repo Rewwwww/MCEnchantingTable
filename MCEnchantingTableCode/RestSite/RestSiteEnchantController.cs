@@ -1,5 +1,6 @@
 using System.Globalization;
 using MCEnchantingTable.MCEnchantingTableCode.Compatibility;
+using MCEnchantingTable.MCEnchantingTableCode.Enchanting;
 using MCEnchantingTable.MCEnchantingTableCode.Models;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Runs;
@@ -9,14 +10,15 @@ namespace MCEnchantingTable.MCEnchantingTableCode.RestSite;
 internal static class RestSiteEnchantController
 {
     public static bool CanEnchant(Player player) =>
-        EnchantEntranceAdapter.CanShowCampfireEnchant() &&
+        EnchantEntranceAdapter.CanShowCampfireEnchant(player) &&
         TryCreateEncounterKey(player, out string encounterKey) &&
+        !EnchantRunSave.IsBlocked(player, encounterKey) &&
         FindStrangeBook(player)?.HasRestSiteEnchantOpportunity(encounterKey) == true;
 
     public static bool IsOpportunityUsed(Player player) =>
         TryCreateEncounterKey(player, out string encounterKey) &&
-        FindStrangeBook(player) is { } book &&
-        !book.HasRestSiteEnchantOpportunity(encounterKey);
+        (EnchantRunSave.IsBlocked(player, encounterKey) ||
+            FindStrangeBook(player) is { } book && !book.HasRestSiteEnchantOpportunity(encounterKey));
 
     public static Task<bool> CommitEnchant(Player player)
     {

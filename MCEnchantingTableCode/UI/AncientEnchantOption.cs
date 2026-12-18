@@ -1,4 +1,5 @@
 using Godot;
+using MCEnchantingTable.MCEnchantingTableCode.Networking;
 using MCEnchantingTable.MCEnchantingTableCode.Ancient;
 using MCEnchantingTable.MCEnchantingTableCode.Assets;
 using MCEnchantingTable.MCEnchantingTableCode.Enchanting;
@@ -186,7 +187,9 @@ internal sealed partial class AncientEnchantOption : Button
         }
 
         bool hasOpportunity = AncientEnchantController.CanEnchant(_ancient);
-        bool hasValidCard = _ancient.Owner?.Deck.Cards.Any(MCEnchantmentConfig.CanAnyEnchant) == true;
+        bool hasValidCard = _ancient.Owner is { } owner &&
+            owner.Deck.Cards.Any(card => EnchantRunNetwork.Current(owner, true)?.HasCandidate(card) ??
+                _session.HasCandidate(owner, card));
         return hasOpportunity && hasValidCard
             ? EnchantButtonState.Available
             : EnchantButtonState.NoValidCard;
@@ -266,6 +269,17 @@ internal sealed partial class AncientEnchantOption : Button
         TaskHelper.RunSafely(OpenEnchantScreen());
     }
 
+#if ENCHANT_TESTS
+    internal bool EnableIsolatedThirdPartyFromLocal()
+    {
+        if (_ancient.Owner is not { } player ||
+            !AncientEnchantController.TryCreateEncounterKey(_ancient, out string encounterKey)) return false;
+        _session.Configure(player, encounterKey);
+        _session.EnableIsolatedThirdPartyFromLocal();
+        RefreshState();
+        return true;
+    }
+#endif
     private async Task OpenEnchantScreen()
     {
         if (_ancient.Owner is not { } player ||
@@ -276,6 +290,8 @@ internal sealed partial class AncientEnchantOption : Button
         }
 
         _session.Configure(player, encounterKey);
+        var network = EnchantRunNetwork.Current(player, true);
+        if (network is null && EnchantRunNetwork.UsesAuthority(player)) return;
         EnchantChoiceResult result = await EnchantScreen.ShowChoice(
             player,
             _session,
@@ -284,17 +300,19 @@ internal sealed partial class AncientEnchantOption : Button
             async () =>
             {
                 bool committed = await EnchantController.CommitAncientEnchant(_ancient);
-                RefreshState();
+                if (GodotObject.IsInstanceValid(this) && IsInsideTree()) RefreshState();
                 return committed;
             },
-            () => global::MCEnchantingTable.MCEnchantingTableCode.Compatibility.EnchantEntranceAdapter.ApplyAncientEnchantSuccess(player));
+            () => global::MCEnchantingTable.MCEnchantingTableCode.Compatibility.EnchantEntranceAdapter.ApplyAncientEnchantSuccess(player),
+            network);
         if (result.Success)
         {
-            AncientEnchantController.BroadcastResult(_ancient, result);
+            if (network is null) AncientEnchantController.BroadcastResult(_ancient, result);
             _session.Clear();
         }
+        else network?.CancelSelection();
 
-        RefreshState();
+        if (GodotObject.IsInstanceValid(this) && IsInsideTree()) RefreshState();
     }
 
     private void AnimateVisuals(float targetScale, Color targetModulate, double duration, bool useExpoEase)

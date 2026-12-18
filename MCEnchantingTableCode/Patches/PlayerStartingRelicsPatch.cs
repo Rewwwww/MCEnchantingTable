@@ -17,6 +17,7 @@ internal static class PlayerStartingRelicsPatch
     [HarmonyPostfix]
     private static void AddStrangeBook(RunState __result)
     {
+        Enchanting.RunEnchantmentRules.OnNewRun(__result);
         var modes = GameplaySettings.Current.Modes;
         bool? enabled = __result.GameMode switch
         {

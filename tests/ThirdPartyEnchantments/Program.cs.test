@@ -1,0 +1,832 @@
+using MegaCrit.Sts2.Core.Entities.Cards;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
+using System.Diagnostics;
+using System.Text.Json;
+using MCEnchantingTable.MCEnchantingTableCode.Enchanting.ThirdParty;
+using MCEnchantingTable.MCEnchantingTableCode.Enchanting.Compatibility;
+
+static void Assert(bool condition, string name)
+{
+    if (!condition) throw new InvalidOperationException(name);
+    Console.WriteLine("PASS " + name);
+}
+
+string resources = args[0];
+var decodedSwitch = InstructionReader.Read(new byte[] { 0x45, 1, 0, 0, 0, 0, 0, 0, 0, 0x2a });
+Assert(decodedSwitch[0].SwitchTargets is [9], "switch targets retain exact destinations for acquisition slices");
+var inventory = JsonDocument.Parse(File.ReadAllText(Path.Combine(resources, "INVENTORY.json"))).RootElement;
+
+string Sample(string mod, string? package = null, string? target = null)
+{
+    string sampleRoot = package is "0.4.14" or "0.10.3"
+        ? Path.GetFullPath(Path.Combine(resources,"..","..","MCEnchantingTable","artifacts","shared-mod-archive","reference-baseline")) : resources;
+    var sampleInventory = sampleRoot == resources ? inventory : JsonDocument.Parse(File.ReadAllText(Path.Combine(sampleRoot,"INVENTORY.json"))).RootElement;
+    var entry = sampleInventory.EnumerateArray().First(row => row.GetProperty("Mod").GetString() == mod &&
+        row.GetProperty("Role").GetString() == "mod-content" &&
+        (package is null || row.GetProperty("Package").GetString() == package) &&
+        (target is null || row.GetProperty("GameTarget").GetString() == target));
+    string path = Path.Combine(sampleRoot, entry.GetProperty("Path").GetString()!);
+    using var input = File.OpenRead(path);
+    Assert(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(input)) ==
+        entry.GetProperty("SHA256").GetString(), "sample hash " + mod);
+    return path;
+}
+
+static string[] Types(string path, string prefix)
+{
+    using var pe = new PEReader(File.OpenRead(path));
+    var md = pe.GetMetadataReader();
+    bool IsModel(TypeDefinition definition)
+    {
+        EntityHandle parent = definition.BaseType;
+        for (int depth = 0; depth < 16 && !parent.IsNil; depth++)
+        {
+            if (parent.Kind == HandleKind.TypeReference)
+            {
+                var type = md.GetTypeReference((TypeReferenceHandle)parent);
+                string name = md.GetString(type.Namespace) + "." + md.GetString(type.Name);
+                return name is "MegaCrit.Sts2.Core.Models.EnchantmentModel" or "BaseLib.Abstracts.CustomEnchantmentModel";
+            }
+            if (parent.Kind != HandleKind.TypeDefinition) return false;
+            parent = md.GetTypeDefinition((TypeDefinitionHandle)parent).BaseType;
+        }
+        return false;
+    }
+    return md.TypeDefinitions.Select(md.GetTypeDefinition)
+        .Where(type => md.GetString(type.Namespace) == prefix &&
+            !type.Attributes.HasFlag(System.Reflection.TypeAttributes.Abstract) && IsModel(type))
+        .Select(type => prefix + "." + md.GetString(type.Name)).ToArray();
+}
+
+var analyzer = new ModelAnalyzer(new());
+AssemblyEvidence Scan(string path, string[] types, ModelAnalyzer? usingAnalyzer = null, Guid? mvid = null)
+{
+    using var file = File.OpenRead(path);
+    return (usingAnalyzer ?? analyzer).Analyze(file, types, mvid);
+}
+
+string boninall = Sample("MoreEnchantments", "0.4.14");
+string[] all = Types(boninall, "MoreEnchantmentsMod");
+var timer = Stopwatch.StartNew();
+var evidence = Scan(boninall, all);
+if (args.Length > 1) File.WriteAllText(args[1], JsonSerializer.Serialize(evidence));
+foreach (string name in new[] { "BloodlineMemory", "ReturnToHand" })
+{
+    var zero = evidence.Models["MoreEnchantmentsMod." + name];
+    Assert(zero.Rules is [{ Kind: ParameterKind.NativeFixed, Confidence: ParameterConfidence.Observed,
+        Choices: [{ Input: 0, ExpectedEffective: 0 }] }] &&
+        !zero.Behavior.HasFlag(ModelBehavior.UnresolvedLifecycle), "source acquisition supplies reliable zero: " + name);
+}
+Assert(!evidence.Models["MoreEnchantmentsMod.Fortress"].Behavior.HasFlag(ModelBehavior.UnresolvedLifecycle),
+    "constructed model presentation helpers are diagnostic");
+var soul = evidence.Models["MoreEnchantmentsMod.SoulDrain"]; Assert(soul.AnalysisComplete && !soul.Behavior.HasFlag(ModelBehavior.ExternalBehavior) && soul.Rules.Any(r => r.Kind == ParameterKind.FixedEffectProvisional), "explicit native resource commands preserve Soul Drain input evidence");
+foreach (var name in new[] { "Rainbow", "ShimmerMirror" })
+{
+    var model = evidence.Models["MoreEnchantmentsMod." + name];
+    Assert(model.AnalysisComplete && model.Behavior.HasFlag(ModelBehavior.NoEffectReadObserved) &&
+        model.Rules.Any(r => r.Kind == ParameterKind.FixedEffectProvisional),
+        "framework async plumbing preserves bounded fixed-input evidence: " + name);
+}
+Console.WriteLine($"Boninall cold analysis: {timer.Elapsed.TotalMilliseconds:F2} ms");
+Assert(all.Length == 81 && evidence.Models.Count == all.Length && evidence.Models.Values.All(model => !model.Diagnostics.Contains("UnreadableAssemblyMetadata")), "completed PE indexing");
+Console.WriteLine($"Traversal diagnostics: {evidence.Models.Values.Count(m => m.Diagnostics.Contains("ModelTraversalBudgetExceeded"))}");
+var defaults = evidence.Models.Values.SelectMany(model => model.Rules).Where(r => r.Kind == ParameterKind.ModelDefault).ToArray();
+Assert(defaults.Length == 65, "65 default rules");
+Assert(defaults.Count(rule => rule.Confidence == ParameterConfidence.Observed) == 65,
+    "all 65 default branches, including standard cost initialization");
+foreach (var (name, expected) in new[]
+{
+    ("Soulbound", CardKeyword.Innate), ("AncestralVigor", CardKeyword.Exhaust),
+    ("InheritedGuard", CardKeyword.Exhaust), ("TimelessWisdom", CardKeyword.Exhaust)
+})
+{
+    var model = evidence.Models["MoreEnchantmentsMod." + name];
+    Assert(model.AddedKeyword == expected && (model.Behavior & (ModelBehavior.SpecialInitialization | ModelBehavior.UnresolvedLifecycle)) == 0,
+        name + " projects only the verified keyword mutation");
+}
+Assert(evidence.Models["MoreEnchantmentsMod.Lightweight"].AddedKeyword is null,
+    "keyword projection does not accept fee initialization");
+var fixture = new Dictionary<string, int>
+{
+    ["FirstStrike"] = 4, ["Spark"] = 3, ["Guarded"] = 2, ["Tempered"] = 5, ["Aegis"] = 5,
+    ["Poisoned"] = 2, ["Terrifying"] = 2, ["Despondent"] = 2, ["Thunderclap"] = 8,
+    ["Bulwark"] = 5, ["BloodEdge"] = 3, ["Lightweight"] = 1
+};
+foreach (var (name, amount) in fixture)
+{
+    var model = evidence.Models["MoreEnchantmentsMod." + name];
+    var rule = model.Rules.Single(r => r.Kind == ParameterKind.ModelDefault);
+    Assert(rule.Choices is [var choice] && choice.Input == 0 && choice.ExpectedEffective == amount &&
+        model.Admission == ModelAdmission.AwaitingValidation &&
+        model.Behavior.HasFlag(name == "Lightweight" ? ModelBehavior.SpecialInitialization : ModelBehavior.DefaultOnly), name);
+}
+var rebound = evidence.Models["MoreEnchantmentsMod.ReboundToDrawTop"];
+Assert(rebound.Rules.Any(r => r.Kind == ParameterKind.FixedEffectProvisional) &&
+    !rebound.Behavior.HasFlag(ModelBehavior.ExternalBehavior),
+    "battle result hook can construct a verified host value without an opaque parameter dependency");
+var yuwan = Sample("YuWanCard", "v0.5.13", "0.111.1");
+var yu = Scan(yuwan, Types(yuwan, "YuWanCard.Enchantments"));
+Assert(!yu.Models.Single(m => m.Key.EndsWith(".Bite", StringComparison.Ordinal)).Value.Behavior.HasFlag(ModelBehavior.UnresolvedLifecycle) && yu.Models.Single(m => m.Key.EndsWith(".Bite", StringComparison.Ordinal)).Value.Behavior.HasFlag(ModelBehavior.CustomPresentation), "display-only variable capture remains diagnostic without blocking native input");
+Assert(yu.Complete && yu.Models.Count == 6 && yu.Models.Values.All(m => m.Rules.All(r => r.Kind != ParameterKind.ModelDefault)),
+    "YuWan six negative default cases");
+Assert(yu.Models["YuWanCard.Enchantments.Loyal"].Rules.Any(r => r.Kind == ParameterKind.NativeFixed &&
+    r.Choices.Any(c => c.Input == 1)), "Loyal native fixed 1");
+var heavy = Sample("HeavyEnchantment");
+var heavyResult = Scan(heavy, ["HeavyEnchantment.Enchantments.Heavy"]);
+Assert(heavyResult.Models.Values.Single().Rules.Any(r => r.Kind == ParameterKind.NativeFixed &&
+    r.Choices.Any(c => c.Input == 1)), "Heavy async native fixed 1");
+
+var offerings = Sample("EnchantedOfferings", "v0.0.7");
+var pool = Scan(offerings, Types(offerings, "EnchantedOfferings"));
+Assert(pool.Models["EnchantedOfferings.Tiny"].Rules.Any(r => r.Kind == ParameterKind.NativeFixed && r.Choices.Any(c => c.Input == 0)),
+    "pool retains native zero");
+Assert(pool.Models["EnchantedOfferings.Wave"].Rules.Any(r => r.Kind == ParameterKind.NativeFixed && r.Choices.Any(c => c.Input == 5)),
+    "pool retains Wave value with unresolved source condition");
+
+var fixturePath = typeof(ModelAnalyzer).Assembly.Location;
+var synthetic = Scan(fixturePath, ["Fixtures.Fixed", "Fixtures.Multi", "Fixtures.Ranged", "Fixtures.Unknown", "Fixtures.Blocked"]);
+Assert(synthetic.Models["Fixtures.Multi"].Rules.Any(r => r.Kind == ParameterKind.NativeDiscrete &&
+    r.Confidence == ParameterConfidence.Ambiguous && r.Choices.Select(c => c.Input).SequenceEqual(new[] { 0, 5 })),
+    "multiple generic call sites keep distinct values and ambiguity");
+Assert(synthetic.Models["Fixtures.Unknown"].Rules.Any(r => r.Kind == ParameterKind.Unknown) &&
+    synthetic.Models["Fixtures.Unknown"].Behavior.HasFlag(ModelBehavior.DirectAmount | ModelBehavior.DisplayOrRecordAmount),
+    "unknown dynamic input and distinct display/effect reads");
+Assert(synthetic.Models["Fixtures.Blocked"].Admission != ModelAdmission.Unsupported && synthetic.Models["Fixtures.Blocked"].Diagnostics.Contains("CanEnchantAlwaysFalse"), "constant false remains diagnostic until runtime");
+Assert(synthetic.Models["Fixtures.Ranged"].Rules.Any(r => r.Kind == ParameterKind.NativeRange &&
+    r.Minimum == 1 && r.Maximum == 1_000_000 && r.Uniform && r.Choices.Length == 0),
+    "direct RNG range extraction preserves exclusive upper bound semantics");
+var range = new ParameterRule(ParameterKind.NativeRange, ParameterConfidence.Partial, [], 1, 1_000_000, true, new("Attack"));
+Assert(range.Choices.Length == 0 && range.Maximum == 1_000_000 && range.Condition?.Description == "Attack", "compact conditional range");
+
+Assert(!Scan(boninall, all, new ModelAnalyzer(new(Methods: 1))).Complete, "method budget");
+Assert(!Scan(boninall, all, new ModelAnalyzer(new(IlBytes: 1))).Complete, "IL budget");
+Assert(!Scan(boninall, all, mvid: Guid.NewGuid()).Complete, "loaded MVID mismatch");
+Assert(Scan(boninall, all, new ModelAnalyzer(new(MethodStates: 1))).Models.Values.Any(m =>
+    !m.AnalysisComplete && m.Diagnostics.Contains("ModelTraversalBudgetExceeded")), "model traversal budget");
+Assert(ModelOrigins.Classify(true, true, null) == ModelOrigin.VanillaPool && ModelOrigins.Classify(true, false, null) == ModelOrigin.OtherVanilla &&
+    ModelOrigins.Classify(false, true, "m") == ModelOrigin.ThirdParty && ModelOrigins.Classify(false, true, null) == ModelOrigin.Unknown, "source identity precedence");
+var a = new ModelIdentity("A", "A", ModelOrigin.ThirdParty, "m", "1", "a");
+var z = a with { Id = "Z", TypeName = "Z" };
+Assert(ModelOrigins.Order([new(z, ModelAnalyzer.Unknown("z")), new(a, ModelAnalyzer.Unknown("a"))])[0].Identity == a,
+    "ordinal catalog sorting");
+
+var key = EvidenceCache.Key("host", "assembly", ["b", "a"], [z, a], new());
+Assert(key == EvidenceCache.Key("host", "assembly", ["a", "b"], [a, z], new()) &&
+    key != EvidenceCache.Key("host", "assembly", ["c"], [a, z], new()) &&
+    key != EvidenceCache.Key("host", "assembly", ["b", "a"], [a], new()) &&
+    key != EvidenceCache.Key("host", "assembly", ["b", "a"], [a, z], new(Methods: 2)), "cache order and invalidation");
+string cacheDir = Path.Combine(AppContext.BaseDirectory, "mc-enchant-evidence-" + Guid.NewGuid().ToString("N"));
+var cache = new EvidenceCache(cacheDir);
+int calls = 0;
+AssemblyEvidence Factory() { calls++; return evidence; }
+string[] cachedTypes = evidence.Models.Keys.ToArray();
+cache.Get(key, cachedTypes, Factory);
+timer.Restart();
+Assert(cache.Get(key, cachedTypes, Factory).Models.Count == cachedTypes.Length && calls == 1, "cache hit");
+Console.WriteLine($"Boninall cached evidence read: {timer.Elapsed.TotalMilliseconds:F2} ms");
+File.WriteAllText(Path.Combine(cacheDir, key + ".json"), "{invalid");
+Assert(cache.Get(key, cachedTypes, Factory).Complete && calls == 2, "corrupt cache reanalysis");
+File.Delete(Path.Combine(cacheDir, key + ".json"));
+Directory.Delete(cacheDir);
+
+MegaCrit.Sts2.Core.Modding.AssemblyInfo.Init();
+MegaCrit.Sts2.Core.Modding.AssemblyInfo.MockTypes = new()
+{
+    [typeof(Fixtures.Multi)] = (new MegaCrit.Sts2.Core.Modding.Mod
+    {
+        path = "test fixture",
+        manifest = new MegaCrit.Sts2.Core.Modding.ModManifest { id = "test.mod", version = "1" }
+    }, false)
+};
+MegaCrit.Sts2.Core.Models.ModelDb.Init([
+    typeof(MegaCrit.Sts2.Core.Models.Enchantments.Sharp),
+    typeof(MegaCrit.Sts2.Core.Models.Enchantments.Nimble),
+    typeof(MegaCrit.Sts2.Core.Models.Enchantments.Mocks.MockFreeEnchantment),
+    typeof(Fixtures.Multi), typeof(Fixtures.Unknown), typeof(Fixtures.DefaultPure), typeof(Fixtures.Failing), typeof(Fixtures.Blocked), typeof(MegaCrit.Sts2.Core.Models.Cards.StrikeIronclad), typeof(MegaCrit.Sts2.Core.Models.Cards.DefendIronclad)
+]);
+var registry = RegisteredEnchantmentCatalog.Build(null);
+Assert(registry.Length == 8 && registry.Single(row => row.Identity.TypeName == typeof(Fixtures.Multi).FullName).Identity.ModId == "test.mod" &&
+    registry.Single(row => row.Identity.TypeName == typeof(Fixtures.Unknown).FullName).Identity.Origin == ModelOrigin.Unknown &&
+    registry.Single(row => row.Identity.TypeName.EndsWith(".Sharp")).Identity.Origin == ModelOrigin.VanillaPool &&
+    registry.Single(row => row.Identity.TypeName.EndsWith(".Nimble")).Identity.Origin == ModelOrigin.OtherVanilla &&
+    registry.Single(row => row.Identity.TypeName.EndsWith(".MockFreeEnchantment")).Evidence.Admission == ModelAdmission.Unsupported,
+    "actual game ModelDb registry with synthetic assembly association");
+
+MegaCrit.Sts2.Core.Models.ModelDb.Inject(typeof(Fixtures.DefaultWithBattleHelper));
+MegaCrit.Sts2.Core.Models.ModelDb.Inject(typeof(Fixtures.DefaultWithOpaqueLabel));
+
+var strike = MegaCrit.Sts2.Core.Models.ModelDb.Card<MegaCrit.Sts2.Core.Models.Cards.StrikeIronclad>();
+var defaultModel = MegaCrit.Sts2.Core.Models.ModelDb.Enchantment<Fixtures.DefaultPure>();
+var defaultRule = new ParameterRule(ParameterKind.ModelDefault, ParameterConfidence.Observed, [new(0, 4)]);
+CatalogEntry Row(MegaCrit.Sts2.Core.Models.EnchantmentModel model, ParameterRule parameter) => new(
+    new(model.Id.ToString(), model.GetType().FullName!, ModelOrigin.ThirdParty, "test.mod", "1", model.GetType().Assembly.FullName!,
+        SourceReady: true, ModuleVersionId: model.GetType().Module.ModuleVersionId),
+    new([parameter], ModelBehavior.None, ModelAdmission.AwaitingValidation, []));
+var row = Row(defaultModel, defaultRule);
+var receipt = new ContractVerification(row.Identity, defaultModel.GetType(), EvidenceCache.RuleVersion,
+    defaultRule.Kind, 0, 4, true, true, true, strike.Id.ToString());
+Assert(ThirdPartyCandidate.Create(row, defaultModel, defaultRule, 0, 4, null, false) is null &&
+    ThirdPartyCandidate.Create(row, defaultModel, defaultRule, 0, 4, receipt, false) is null &&
+    ThirdPartyCandidate.Create(row, defaultModel, defaultRule, 0, 4, receipt with { RuleVersion = -1 }, true) is null,
+    "probe verification is isolated and bound to rule version");
+var candidate = ThirdPartyCandidate.Create(row, defaultModel, defaultRule, 0, 4, receipt, true)!;
+var originalAmount = defaultModel.Amount;
+var display = candidate.CreateDisplayModel(defaultModel);
+Assert(candidate.InputAmount == 0 && display.Amount == 4 && defaultModel.Amount == originalAmount && display.Card is null,
+    "detached preview preserves input and canonical model");
+var card = strike.ToMutable();
+Assert(candidate.Apply(defaultModel, card, true).Status == ThirdPartyApplyStatus.Applied && card.Enchantment?.Amount == 4,
+    "standard application uses original input and validates actual amount");
+Assert(candidate.Apply(defaultModel, card, true).Status == ThirdPartyApplyStatus.Rejected,
+    "existing enchantment prevents standard application");
+var wrong = defaultRule with { Choices = [new(0, 5)] };
+var mismatch = ThirdPartyCandidate.Create(Row(defaultModel, wrong), defaultModel, wrong, 0, 5, null, true)!;
+Assert(mismatch.Apply(defaultModel, strike.ToMutable(), true).Status == ThirdPartyApplyStatus.ResultMismatch,
+    "unexpected effective amount reported");
+var native = new ParameterRule(ParameterKind.NativeFixed, ParameterConfidence.Observed, [new(1, 1)]);
+var blocked = MegaCrit.Sts2.Core.Models.ModelDb.Enchantment<Fixtures.Blocked>();
+Assert(ThirdPartyCandidate.Create(Row(blocked, native), blocked, native, 1, 1, null, true)!
+    .Apply(blocked, strike.ToMutable(), true).Status == ThirdPartyApplyStatus.Rejected, "CanEnchant rejects application");
+var failure = MegaCrit.Sts2.Core.Models.ModelDb.Enchantment<Fixtures.Failing>();
+Assert(ThirdPartyCandidate.Create(Row(failure, native), failure, native, 1, 1, null, true)!
+    .Apply(failure, strike.ToMutable(), true).Status == ThirdPartyApplyStatus.ApplicationFailed, "application exception reported");
+var insufficient = Row(defaultModel, ParameterRule.Unknown);
+Assert(ThirdPartyCandidate.Create(insufficient, defaultModel, ParameterRule.Unknown, 0, 4, null, true) is null &&
+    ThirdPartyCandidate.Create(row, defaultModel, defaultRule, 4, 4, null, true) is null,
+    "unknown evidence and substituting expected effective amount are rejected");
+var extra = row with { Evidence = row.Evidence with { Behavior = ModelBehavior.SpecialInitialization } };
+Assert(ThirdPartyCandidate.Classify(extra, defaultModel.GetType(), defaultRule, 0, 4, receipt).Qualification ==
+    ThirdPartyQualification.VerifiedContract, "an imprecise preview does not reject a verified application");
+var defend = MegaCrit.Sts2.Core.Models.ModelDb.Card<MegaCrit.Sts2.Core.Models.Cards.DefendIronclad>();
+Assert(EnchantmentCompatibilityRules.Evaluate("INKY", strike).IsAllowed &&
+    EnchantmentCompatibilityRules.Evaluate("INKY", defend).Reason == "NoSafeEnemyTarget" &&
+    EnchantmentCompatibilityRules.Evaluate("ADROIT", defend).IsAllowed,
+    "Inky requires an enemy target without excluding unrelated legal enchants");
+Assert(candidate.GetCardRejection(defaultModel, defend.ToMutable()) == "CardOutsideVerifiedScope" &&
+    candidate.GetCardRejection(defaultModel, strike.ToMutable()) is null,
+    "a card outside verification scope does not revoke model-level qualification");
+
+var fixedModel = MegaCrit.Sts2.Core.Models.ModelDb.Enchantment<Fixtures.Multi>();
+var fixedRow = Row(fixedModel, native);
+var pureRow = row with { Evidence = row.Evidence with { Behavior = ModelBehavior.DefaultOnly } };
+var observed = Scan(typeof(Fixtures.DefaultPure).Assembly.Location, [typeof(Fixtures.DefaultPure).FullName!]);
+var fromScan = observed.Models[typeof(Fixtures.DefaultPure).FullName!];
+Assert(fromScan.Rules.Any(r => r.Kind == ParameterKind.ModelDefault && r.Confidence == ParameterConfidence.Observed),
+    "unknown fixture default recognized from IL");
+Assert(AutomaticContract.Reject(row with { Evidence = fromScan }, defaultModel,
+    fromScan.Rules.Single(r => r.Kind == ParameterKind.ModelDefault)) is null,
+    "unknown pure default qualifies directly from IL evidence without a receipt");
+Assert(AutomaticContract.Reject(fixedRow, fixedModel, native) is null, "confirmed native fixed automatically qualifies");
+var multi = native with { Kind = ParameterKind.NativeDiscrete, Choices = [new(0, 0), new(5, 5, 3)] };
+Assert(AutomaticContract.Reject(Row(fixedModel, multi), fixedModel, multi) is null, "valid weighted discrete parameters qualify");
+var partial = native with { Confidence = ParameterConfidence.Partial };
+Assert(AutomaticContract.Reject(Row(fixedModel, partial), fixedModel, partial) is null, "a unique native literal does not require proving every acquisition branch");
+var partialRange=partial with {Kind=ParameterKind.NativeRange,Choices=[],Minimum=0,Maximum=4,Uniform=true};
+Assert(AutomaticContract.Reject(Row(fixedModel,partialRange),fixedModel,partialRange)=="PartialNativeEvidence","incomplete range bounds are not promoted with fixed native inputs");
+var conditional = native with { Condition = new("unresolved card condition") };
+Assert(AutomaticContract.Reject(Row(fixedModel, conditional), fixedModel, conditional) == "UnresolvedParameterCondition",
+    "unresolved parameter condition is paused");
+Assert(AutomaticContract.Reject(extra, defaultModel, defaultRule) == "DefaultInitializationUnverified" &&
+    AutomaticContract.Reject(pureRow with { Identity = pureRow.Identity with { ModId = null } }, defaultModel, defaultRule) ==
+        "ModelIdentityOrOriginUnsupported", "extra effects and invalid origin reject automatic admission");
+
+var partialTraversal = pureRow with { Evidence = pureRow.Evidence with { AnalysisComplete = false } };
+Assert(AutomaticContract.Status(partialTraversal, defaultModel, defaultRule) == CallContractStatus.EligibleWithDiagnostics,
+    "incomplete ordinary analysis does not invalidate a proven default");
+Assert(AutomaticContract.Reject(partialTraversal with { Evidence = partialTraversal.Evidence with
+    { Behavior = partialTraversal.Evidence.Behavior | ModelBehavior.LifecycleBudgetExceeded } }, defaultModel, defaultRule)
+    is null, "traversal budget does not invalidate an independently proven default");
+var fixedCall = new ParameterRule(ParameterKind.FixedEffectProvisional, ParameterConfidence.Partial, [new(1, 1)]);
+var opaqueFixed = Row(fixedModel, fixedCall);
+opaqueFixed = opaqueFixed with { Evidence = opaqueFixed.Evidence with { Behavior = ModelBehavior.NoEffectReadObserved | ModelBehavior.ExternalBehavior | ModelBehavior.DynamicVariables } };
+Assert(AutomaticContract.Status(opaqueFixed, fixedModel, fixedCall) == CallContractStatus.EligibleWithDiagnostics,
+    "ordinary opacity does not independently block a fixed call with no observed Amount dependence");
+Assert(AutomaticContract.Reject(opaqueFixed with { Evidence = opaqueFixed.Evidence with { AnalysisComplete = false } },
+    fixedModel, fixedCall) == "ParameterEvidenceInsufficient", "missing Amount scan cannot authorize inferred fixed input");
+Assert(AutomaticContract.Reject(opaqueFixed with { Evidence = opaqueFixed.Evidence with
+    { Behavior = opaqueFixed.Evidence.Behavior | ModelBehavior.DirectAmount } }, fixedModel, fixedCall)
+    == "ParameterEvidenceInsufficient", "observed Amount dependence still blocks inferred fixed input");
+
+Assert(AutomaticContract.Reject(opaqueFixed with { Evidence = opaqueFixed.Evidence with
+    { Behavior = opaqueFixed.Evidence.Behavior | ModelBehavior.LifecycleDynamicVariables } }, fixedModel, fixedCall)
+    == "ParameterEvidenceInsufficient", "ordinary dynamic-variable reads allow inference but lifecycle reads do not");
+var settings = new ThirdPartySettings();
+var activityPool = new ThirdPartyPool([pureRow, Row(fixedModel, multi)], settings);
+Assert(activityPool.Count == 2 && activityPool.Digest == new ThirdPartyPool([Row(fixedModel, multi), pureRow], settings).Digest,
+    "stable activity digest independent of discovery order");
+Assert(activityPool.EffectiveDigest == new ThirdPartyPool([Row(fixedModel, multi), pureRow],
+    settings with { Sources = new() { ["uninstalled"] = false } }).EffectiveDigest &&
+    activityPool.EffectiveDigest != new ThirdPartyPool([pureRow, Row(fixedModel, multi)],
+    settings with { Slots = 1 }).EffectiveDigest &&
+    activityPool.EffectiveDigest != new ThirdPartyPool([pureRow, Row(fixedModel, multi)],
+    settings with { PerBook = 0.05 }).EffectiveDigest,
+    "effective digest ignores order and absent preferences, but detects slots and probability");
+var liveRows = new List<CatalogEntry> { pureRow };
+var beforeLateRegistration = new ThirdPartyPool(liveRows, settings);
+var beforeDigest = beforeLateRegistration.EffectiveDigest;
+liveRows.Add(Row(fixedModel, multi));
+Assert(beforeLateRegistration.Count == 1 && beforeLateRegistration.EffectiveDigest == beforeDigest &&
+    new ThirdPartyPool(liveRows, settings).Count == 2, "late catalog entries affect only a new snapshot");
+var changedNative = multi with { Choices = multi.Choices.Select(c => c with { Weight = (c.Weight ?? 1) + 1 }).ToArray() };
+Assert(activityPool.EffectiveDigest != new ThirdPartyPool([pureRow, Row(fixedModel, changedNative)], settings).EffectiveDigest,
+    "effective digest detects parameter distribution changes");
+var originalCulture = System.Globalization.CultureInfo.CurrentCulture;
+try
+{
+    System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo("zh-CN");
+    var chinese = activityPool.EffectiveDigest;
+    System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo("en-US");
+    Assert(chinese == activityPool.EffectiveDigest, "effective digest is culture invariant");
+}
+finally { System.Globalization.CultureInfo.CurrentCulture = originalCulture; }
+var independentA = candidate.CreateDisplayModel(defaultModel);
+var independentB = candidate.CreateDisplayModel(defaultModel);
+independentA.Amount += 1;
+Assert(!ReferenceEquals(independentA, independentB) && independentA.Amount != independentB.Amount,
+    "candidate previews do not share mutable model instances");
+var choiceCard = strike.ToMutable();
+var emptyIds = new HashSet<string>(StringComparer.Ordinal);
+var rngA = new MegaCrit.Sts2.Core.Random.Rng(123);
+var rngB = new MegaCrit.Sts2.Core.Random.Rng(123);
+Assert(activityPool.TryRoll(choiceCard, 0, 0, 0, emptyIds, rngA) is null &&
+    new ThirdPartyPool([], settings).TryRoll(choiceCard, 15, 0, 0, emptyIds, rngA) is null &&
+    new ThirdPartyPool([pureRow], settings with { Slots = 2 }).TryRoll(choiceCard, 15, 0, 0, emptyIds, rngA) is null &&
+    new ThirdPartyPool([pureRow], settings with { Enabled = false }).TryRoll(choiceCard, 15, 0, 0, emptyIds, rngA) is null &&
+    rngA.NextDouble() == rngB.NextDouble(), "no extra RNG for zero chance, disabled, empty or masked slot");
+var singleSource = new ThirdPartyPool([pureRow, Row(fixedModel, multi)], settings with { Decay = 1 });
+var singleRng = new MegaCrit.Sts2.Core.Random.Rng(73);
+var referenceRng = new MegaCrit.Sts2.Core.Random.Rng(73);
+var fixedOnly = new ThirdPartyPool([pureRow], settings with { Decay = 1 });
+referenceRng.NextInt(1);
+Assert(fixedOnly.TryRoll(choiceCard, 1, 0, 1, emptyIds, singleRng, hasVanilla: false) is not null &&
+    singleRng.NextDouble() == referenceRng.NextDouble(),
+    "sole source skips probability RNG and ignores decay at positive base chance");
+Assert(singleSource.TryRoll(choiceCard, 15, 0, 1, emptyIds, rngA, hasVanilla: true) is null &&
+    singleSource.TryRoll(choiceCard, 0, 0, 0, emptyIds, rngA, hasVanilla: false) is null &&
+    singleSource.TryRoll(choiceCard, 15, 0, 0, emptyIds, rngA, hasVanilla: false, preview: _ => false) is null,
+    "full decay blocks competition, zero base and failed preview block even a sole source");
+var guaranteed = new ThirdPartyPool([pureRow, Row(fixedModel, multi)], settings with { PerBook = 1, Decay = 0 });
+var selected = new HashSet<string>(StringComparer.Ordinal);
+var first = guaranteed.TryRoll(choiceCard, 15, 0, 0, selected, rngA)!;
+selected.Add(first.Identity.Id);
+var second = guaranteed.TryRoll(choiceCard, 15, 1, 1, selected, rngA)!;
+selected.Add(second.Identity.Id);
+Assert(first.Identity.Id != second.Identity.Id && guaranteed.TryRoll(choiceCard, 15, 2, 2, selected, rngA) is null,
+    "model ID deduplication independent of parameter count");
+foreach (var (books, expected) in new[] { (0, 0.0), (1, .04), (5, .20), (10, .40), (15, .60), (30, .60) })
+    Assert(Math.Abs(ThirdPartyPool.Probability(settings, books, 0) - expected) < 1e-10, $"book probability {books}");
+Assert(Math.Abs(ThirdPartyPool.Probability(settings, 15, 1) - .30) < 1e-10 &&
+    Math.Abs(ThirdPartyPool.Probability(settings, 15, 2) - .15) < 1e-10, "success-only decay");
+const int trials = 100_000;
+int[] histogram = new int[4];
+var simulation = new MegaCrit.Sts2.Core.Random.Rng(321);
+for (int trial = 0; trial < trials; trial++)
+{
+    int count = 0;
+    for (int slot = 0; slot < 3; slot++)
+        if (simulation.NextDouble() < ThirdPartyPool.Probability(settings, 15, count)) count++;
+    histogram[count]++;
+}
+double[] expectedHistogram = [.064, .558, .351, .027];
+Console.WriteLine("Three-slot probability simulation: " + string.Join(", ", histogram.Select(n => (n / (double)trials).ToString("P3"))));
+Assert(histogram.Select((n, i) => Math.Abs(n / (double)trials - expectedHistogram[i])).All(error => error < .006),
+    "15 books three-slot distribution matches theory");
+
+var fromA = new MegaCrit.Sts2.Core.Random.Rng(800);
+var fromB = new MegaCrit.Sts2.Core.Random.Rng(800);
+string[] Draws(MegaCrit.Sts2.Core.Random.Rng source) => Enumerable.Range(0, 120).Select(i =>
+{
+    var drawn = activityPool.TryRoll(choiceCard, 15, i % 3, 0, emptyIds, source);
+    return drawn is null ? "" : $"{drawn.Identity.Id}:{drawn.InputAmount}:{drawn.EffectiveAmount}";
+}).ToArray();
+Assert(Draws(fromA).SequenceEqual(Draws(fromB)) && fromA.NextDouble() == fromB.NextDouble(),
+    "same seed and activity snapshot reproduce models and selected parameters");
+Assert(AutomaticContract.Reject(pureRow with { Identity = pureRow.Identity with { SourceReady = false } },
+    defaultModel, defaultRule) == "SourceInitializationUnverified" &&
+    AutomaticContract.Reject(pureRow with { Identity = pureRow.Identity with { ModuleVersionId = Guid.Empty } },
+    defaultModel, defaultRule) == "ModelIdentityOrOriginUnsupported", "failed source and incorrect module identity reject automatic admission");
+var excluded = new ThirdPartyPool([pureRow], settings with { Sources = new() { ["test.mod"] = false } });
+var modelMask = new ThirdPartyPool([pureRow], settings with { PerBook = 1, Models = new() { [pureRow.Identity.Id] = 4 } });
+Assert(excluded.TryRoll(choiceCard, 15, 2, 0, emptyIds, rngA) is null &&
+    modelMask.TryRoll(choiceCard, 15, 0, 0, emptyIds, rngA) is null &&
+    modelMask.TryRoll(choiceCard, 15, 1, 0, emptyIds, rngA) is null &&
+    modelMask.TryRoll(choiceCard, 15, 2, 0, emptyIds, rngA) is not null, "source switches and one-based position masks remain independent");
+
+foreach (var (slotCount, theory) in new[] { (1, new[] { .4, .6 }), (2, new[] { .16, .66, .18 }) })
+{
+    var samples = new int[slotCount + 1];
+    var source = new MegaCrit.Sts2.Core.Random.Rng(321);
+    for (int i = 0; i < trials; i++)
+    {
+        int successes = 0;
+        for (int slot = 0; slot < slotCount; slot++)
+            if (source.NextDouble() < ThirdPartyPool.Probability(settings, 15, successes)) successes++;
+        samples[successes]++;
+    }
+    Assert(samples.Select((n, i) => Math.Abs(n / (double)trials - theory[i])).All(error => error < .006),
+        $"{slotCount}-slot distribution matches theory");
+}
+
+foreach (var (model, shouldPass) in new (MegaCrit.Sts2.Core.Models.EnchantmentModel, bool)[]
+{
+    (MegaCrit.Sts2.Core.Models.ModelDb.Enchantment<Fixtures.DefaultWithBattleHelper>(), true),
+    (MegaCrit.Sts2.Core.Models.ModelDb.Enchantment<Fixtures.DefaultWithOpaqueLabel>(), true),
+})
+{
+    string typeName = model.GetType().FullName!;
+    var scanned = Scan(model.GetType().Assembly.Location, [typeName]).Models[typeName];
+    var modelRule = scanned.Rules.Single(r => r.Kind == ParameterKind.ModelDefault);
+    var scannedRow = Row(model, modelRule) with { Evidence = scanned };
+    var reasons = AutomaticContract.Rejections(scannedRow, model, modelRule).ToArray();
+    Assert(shouldPass ? reasons.Length == 0 : reasons.Contains("LifecycleDependencyUnverified"),
+        shouldPass ? "opaque battle-only call does not block pure default" : "critical dependency still blocks pure default");
+    if (!shouldPass) continue;
+    var rolled = new ThirdPartyPool([scannedRow], settings with { PerBook = 1 })
+        .TryRoll(strike.ToMutable(), 15, 0, 0, emptyIds, rngA)!;
+    if (model is Fixtures.DefaultWithOpaqueLabel)
+        Assert(scanned.Behavior.HasFlag(ModelBehavior.CustomPresentation), "custom presentation is diagnostic, not a forced description fallback");
+    var testedCard = strike.ToMutable();
+    Assert(rolled.CreateDisplayModel(model).Amount == 7 &&
+        rolled.Apply(model, testedCard, false).Status == ThirdPartyApplyStatus.Applied && testedCard.Enchantment?.Amount == 7,
+        "unknown battle-helper fixture previews and applies frozen default");
+    var savedState = scannedRow with { Evidence = scanned with { Behavior = scanned.Behavior | ModelBehavior.SavedState } };
+    Assert(!AutomaticContract.Rejections(savedState, model, modelRule).Contains("SavedPropertyLifecycleUnverified"),
+        "native saved state without an MC proof is diagnostic rather than an admission veto");
+}
+
+foreach (var (type, expected) in new[]
+{
+    (typeof(Fixtures.DefaultWithSavedCounter), CallContractStatus.Eligible),
+    (typeof(Fixtures.DefaultWithSavedDisplay), CallContractStatus.Eligible),
+    (typeof(Fixtures.DefaultWithExternalCounter), CallContractStatus.EligibleWithDiagnostics),
+    (typeof(Fixtures.DefaultWithMutatingEligibility), CallContractStatus.Eligible),
+})
+{
+    MegaCrit.Sts2.Core.Models.ModelDb.Inject(type);
+    var model = MegaCrit.Sts2.Core.Models.ModelDb.GetById<MegaCrit.Sts2.Core.Models.EnchantmentModel>(
+        MegaCrit.Sts2.Core.Models.ModelDb.GetId(type));
+    var captured = Scan(type.Assembly.Location, [type.FullName!]).Models[type.FullName!];
+    var parameter = captured.Rules.Single(r => r.Kind == ParameterKind.ModelDefault);
+    var entry = Row(model, parameter) with { Evidence = captured };
+    Assert(AutomaticContract.Status(entry, model, parameter) == expected, $"call contract for {type.Name}");
+}
+foreach (var (name, amount) in new[] { ("ArthropodKiller", 2), ("SweepingBlade", 2), ("Venomous", 2), ("Snake", 2), ("Bite", 2), ("Loyal", 1) })
+    Assert(yu.Models["YuWanCard.Enchantments." + name].Rules.Any(rule => rule.Kind == ParameterKind.NativeFixed &&
+        rule.Confidence == ParameterConfidence.Observed && rule.Choices is [var choice] && choice.Input == amount),
+        $"typed application route recovers native value for {name}");
+string hex = Sample("HextechRunes", "0.10.3", "0.114.0");
+var spiral = Scan(hex, ["HextechRunes.UniversalSpiral"]).Models["HextechRunes.UniversalSpiral"];
+Assert(spiral.Rules.Any(rule => rule.Kind == ParameterKind.NativeFixed && rule.Confidence == ParameterConfidence.Observed &&
+    rule.Choices is [{ Input: 1 }]), "closed generic application proves Spiral native amount");
+
+foreach(var (type, eligible) in new[]
+{
+    (typeof(Fixtures.DefaultWithPostEntryHook), true),
+    (typeof(Fixtures.DefaultWithBattleCallInPreview), false),
+})
+{
+    MegaCrit.Sts2.Core.Models.ModelDb.Inject(type);
+    var model = MegaCrit.Sts2.Core.Models.ModelDb.GetById<MegaCrit.Sts2.Core.Models.EnchantmentModel>(
+        MegaCrit.Sts2.Core.Models.ModelDb.GetId(type));
+    var captured = Scan(type.Assembly.Location, [type.FullName!]).Models[type.FullName!];
+    var ruleForHook = captured.Rules.Single(r => r.Kind == ParameterKind.ModelDefault);
+    var entry = Row(model, ruleForHook) with { Evidence = captured };
+    var status = AutomaticContract.Status(entry, model, ruleForHook);
+    Assert(eligible ? status == CallContractStatus.EligibleWithDiagnostics :
+        (status is CallContractStatus.Eligible or CallContractStatus.EligibleWithDiagnostics) && captured.Behavior.HasFlag(ModelBehavior.UnresolvedLifecycle),
+        $"verified host battle signature and lifecycle reachability for {type.Name}");
+}
+
+foreach (var (type, eligible) in new[]
+{
+    (typeof(Fixtures.FixedWithBattleValue), true),
+    (typeof(Fixtures.FixedWithBattleValueInPreview), true),
+})
+{
+    MegaCrit.Sts2.Core.Models.ModelDb.Inject(type);
+    var model = MegaCrit.Sts2.Core.Models.ModelDb.GetById<MegaCrit.Sts2.Core.Models.EnchantmentModel>(
+        MegaCrit.Sts2.Core.Models.ModelDb.GetId(type));
+    var captured = Scan(type.Assembly.Location, [type.FullName!]).Models[type.FullName!];
+    var rule = captured.Rules.Single(r => r.Kind == ParameterKind.FixedEffectProvisional);
+    var reasons = AutomaticContract.Rejections(Row(model, rule) with { Evidence = captured }, model, rule).ToArray();
+    Assert(eligible ? reasons.Length == 0 : reasons.Contains("LifecycleDependencyUnverified"),
+        $"host value construction follows the caller's lifecycle for {type.Name}");
+}
+
+var preferenceType = typeof(MCEnchantingTable.MCEnchantingTableCode.Config.ThirdPartyPreferences);
+var disabledForWire = new ThirdPartySettings
+{
+    EnabledModels = new() { [ThirdPartySettings.Key(pureRow.Identity)] = false }
+};
+var receivedSettings = System.Text.Json.JsonSerializer.Deserialize<ThirdPartySettings>(
+    System.Text.Json.JsonSerializer.Serialize(disabledForWire))!;
+Assert(!receivedSettings.Allows(pureRow.Identity, 0),
+    "host rule JSON retains effective per-model disables");
+var preferenceWarnings = new List<string>();
+var preferences = MCEnchantingTable.MCEnchantingTableCode.Config.ThirdPartyPreferences.Read(
+    """{"Enabled":false,"PerBookPercent":15,"Cap":10,"DecayPercent":20,"Sources":{"absent.mod":false},"EnabledModels":{"absent.Model":false},"Positions":{"other.Model":0,"bad":8}}""",
+    preferenceWarnings.Add);
+var reload = MCEnchantingTable.MCEnchantingTableCode.Config.ThirdPartyPreferences.Read(preferences.Serialize(), preferenceWarnings.Add);
+Assert(!reload.Enabled && reload.Sources["absent.mod"] == false && !reload.EnabledModels["absent.Model"] &&
+    reload.Positions["other.Model"] == 0 && preferenceWarnings.Count == 1, "round-trip retains uninstalled identities and rejects invalid masks");
+var defaultsPrefs = MCEnchantingTable.MCEnchantingTableCode.Config.ThirdPartyPreferences.Read("{}", preferenceWarnings.Add);
+Assert(defaultsPrefs.Enabled && defaultsPrefs.PerBookPercent == 4 && defaultsPrefs.Cap == 15 &&
+    defaultsPrefs.DecayPercent == 50 && defaultsPrefs.Positions.Count == 0, "missing preference fields resolve to sparse defaults");
+var prefKey = ThirdPartySettings.Key(pureRow.Identity);
+reload.Positions[prefKey] = 4;
+reload.EnabledModels[prefKey] = false;
+var frozenPrefs = reload.Snapshot();
+reload.EnabledModels.Remove(prefKey);
+Assert(!frozenPrefs.Allows(pureRow.Identity, 2) && reload.Snapshot().Allows(pureRow.Identity, 2) &&
+    !reload.Snapshot().Allows(pureRow.Identity, 0) && !reload.Snapshot().Allows(pureRow.Identity, 1),
+    "stable compound keys separate enabled and position preferences, snapshots remain detached");
+Assert(Math.Abs(ThirdPartyPool.Probability(reload.Snapshot() with { Enabled = true }, 12, 1) - .8) < 1e-10,
+    "edited percentage, cap and decay feed the actual probability function");
+
+MegaCrit.Sts2.Core.Models.ModelDb.Inject(typeof(Fixtures.OptionalResourceEffect));
+var optional = MegaCrit.Sts2.Core.Models.ModelDb.Enchantment<Fixtures.OptionalResourceEffect>();
+var opaque = Row(optional, ParameterRule.Unknown);
+opaque = opaque with { Evidence = opaque.Evidence with { Behavior = ModelBehavior.ExternalBehavior } };
+const string environment = "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF";
+var review = new ReviewedBehavior(opaque.Identity, EvidenceCache.RuleVersion, environment, 3, 3,
+    new(strike.Type, false, strike.TargetType.ToString()),
+    BehaviorAssertions.StandardContract | BehaviorAssertions.WithoutSupplement | BehaviorAssertions.WithSupplement,
+    "test resource");
+var reviewed = opaque with { Reviewed = review, LoadedEnvironment = environment };
+var localDefaults = new ThirdPartySettings();
+var keyForReview = ThirdPartySettings.Key(opaque.Identity);
+var enabledReview = localDefaults with { EnabledModels = new() { [keyForReview] = true } };
+var frozenReview = new ThirdPartyPool([reviewed], enabledReview);
+var optCard = strike.ToMutable();
+var selectedReview = frozenReview.ResolveFrozenCandidate(optCard, 15, 0, optional.Id.ToString(), "test.mod", 3, 3);
+Assert(new ThirdPartyPool([reviewed], localDefaults).Count == 1 && selectedReview is not null &&
+    !new ThirdPartyPool([reviewed], localDefaults).HasCandidate(optCard, 15, 0, _ => true),
+    "reviewed fixed input admits independently of default-off optional resource policy");
+Assert(new ThirdPartyPool([reviewed with { LoadedEnvironment = null }], enabledReview).Count == 0 &&
+    new ThirdPartyPool([reviewed with { Reviewed = review with { RuleVersion = -1 } }], enabledReview).Count == 0 &&
+    new ThirdPartyPool([reviewed with { Evidence = reviewed.Evidence with { Behavior = ModelBehavior.UnresolvedLifecycle } }], enabledReview).Count == 1,
+    "expired evidence and critical lifecycle dependency cannot authorize a candidate");
+Assert(frozenReview.ResolveFrozenCandidate(defend.ToMutable(), 15, 0, optional.Id.ToString(), "test.mod", 3, 3) is not null &&
+    selectedReview!.GetCardRejection(optional, defend.ToMutable()) is null &&
+    selectedReview.Apply(optional, optCard, false).Status == ThirdPartyApplyStatus.Applied,
+    "native eligibility, not historical tested card scope, governs production restoration and application");
+var normalReview = review with
+{
+    Supplement = null,
+    NormallyProvidedDependency = "test startup dependency",
+    Assertions = BehaviorAssertions.StandardContract | BehaviorAssertions.WithNormallyProvidedDependency
+};
+var normalEntry = reviewed with { Reviewed = normalReview };
+Assert(new ThirdPartyPool([normalEntry], localDefaults).HasCandidate(strike.ToMutable(), 15, 0, _ => true) &&
+    new ThirdPartyPool([normalEntry with
+    {
+        Reviewed = normalReview with { Assertions = BehaviorAssertions.StandardContract }
+    }], localDefaults).Count == 0,
+    "verified normally provided dependency preserves default on and requires evidence of its environment");
+var appliedOptional = optCard.Enchantment!;
+var location = new MegaCrit.Sts2.Core.Entities.Cards.CardLocation(null!,
+    MegaCrit.Sts2.Core.Entities.Cards.PileType.Discard, default);
+var withResource = new MegaCrit.Sts2.Core.Entities.Cards.ResourceInfo
+    { EnergySpent = 0, EnergyValue = 0, StarsSpent = 0, StarValue = 1 };
+Assert(appliedOptional.ModifyCardPlayResultLocation(optCard, false, default, location).pileType == location.pileType &&
+    appliedOptional.ModifyCardPlayResultLocation(optCard, false, withResource, location).pileType ==
+        MegaCrit.Sts2.Core.Entities.Cards.PileType.Draw,
+    "optional resource hook safely skips absent resource and changes pile with resource");
+var explicitPreferences = new MCEnchantingTable.MCEnchantingTableCode.Config.ThirdPartyPreferences();
+explicitPreferences.EnabledModels[keyForReview] = true;
+explicitPreferences.Sources["test.mod"] = false;
+var roundTripReview = MCEnchantingTable.MCEnchantingTableCode.Config.ThirdPartyPreferences
+    .Read(explicitPreferences.Serialize(), preferenceWarnings.Add);
+Assert(roundTripReview.EnabledModels[keyForReview] && !roundTripReview.Snapshot().Allows(opaque.Identity, 0, false) &&
+    !defaultsPrefs.Snapshot().Allows(opaque.Identity, 0, false) &&
+    (localDefaults with { ResolvedModelStates = true }).Allows(opaque.Identity, 0, false),
+    "explicit opt-in survives parent disable, reset follows model default and host-resolved state wins");
+
+foreach (var (projectionType, expectedDelta) in new[] {
+    (typeof(Fixtures.PureCostProjection), (int?)-1),
+    (typeof(Fixtures.OpaqueCostProjection), (int?)null) })
+{
+    var projected = Scan(projectionType.Assembly.Location, [projectionType.FullName!]).Models[projectionType.FullName!];
+    Assert(projected.EnergyCostDelta == expectedDelta, "cost preview projects only complete safe host mutation: " + projectionType.Name);
+}
+var previewSource = strike.ToMutable();
+previewSource.UpgradeInternal();
+int previewEvents = 0;
+previewSource.EnergyCostChanged += () => previewEvents++;
+var previewEvidence = Row(fixedModel, native) with { Evidence = Row(fixedModel, native).Evidence with
+    { EnergyCostDelta = -1, AddedKeyword = CardKeyword.Retain } };
+var projectedCandidate = ThirdPartyCandidate.FreezeAutomatic(previewEvidence, fixedModel, native, 1, 1);
+bool repeatedPreviewSafe = true;
+for (int i = 0; i < 20; i++)
+{
+    var preview = NativeCardPreview.CreatePartial(previewSource, projectedCandidate)!;
+    repeatedPreviewSafe &= preview is not null && preview.Owner is null && preview.CardScope is null && preview.IsEnchantmentPreview &&
+        preview.CurrentUpgradeLevel == previewSource.CurrentUpgradeLevel && preview.EnergyCost.GetResolved() == 0 &&
+        preview.DynamicVars.Damage.BaseValue == previewSource.DynamicVars.Damage.BaseValue &&
+        preview.Keywords.Contains(CardKeyword.Retain) && previewSource.EnergyCost.GetResolved() == 1 &&
+        !previewSource.Keywords.Contains(CardKeyword.Retain) && previewSource.Enchantment is null && previewEvents == 0;
+}
+Assert(repeatedPreviewSafe, "20 native partial previews retain upgrade and do not mutate source or events");
+Assert(NativeCardPreview.CreatePartial(strike, projectedCandidate) is null,
+    "canonical target degrades before cloning");
+var noProjectionCandidate = ThirdPartyCandidate.FreezeAutomatic(Row(fixedModel, native), fixedModel, native, 1, 1);
+Assert(NativeCardPreview.CreatePartial(previewSource, noProjectionCandidate) is null,
+    "unprojectable candidate degrades without running callbacks");
+
+MegaCrit.Sts2.Core.Models.ModelDb.Inject(typeof(Fixtures.PreviewCloneTrap));
+var trapCard = MegaCrit.Sts2.Core.Models.ModelDb.Card<Fixtures.PreviewCloneTrap>().ToMutable();
+Fixtures.PreviewCloneTrap.CloneCalls = 0;
+Fixtures.PreviewCloneTrap.RejectClone = true;
+Assert(NativeCardPreview.CreatePartial(trapCard, projectedCandidate) is null && Fixtures.PreviewCloneTrap.CloneCalls == 0,
+    "unsupported target degrades before invoking third-party clone callbacks");
+
+var setEvidence=previewEvidence with {Evidence=previewEvidence.Evidence with {AddedKeyword=null,AddedKeywords=[CardKeyword.Retain,CardKeyword.Exhaust],RemovedKeywords=[CardKeyword.Ethereal]}};
+var setCandidate=ThirdPartyCandidate.FreezeAutomatic(setEvidence,fixedModel,native,1,1);
+previewSource.AddKeyword(CardKeyword.Ethereal);
+var setPreview=NativeCardPreview.CreatePartial(previewSource,setCandidate)!;
+Assert(setPreview.Keywords.Contains(CardKeyword.Retain)&&setPreview.Keywords.Contains(CardKeyword.Exhaust)&&!setPreview.Keywords.Contains(CardKeyword.Ethereal)&&previewSource.Keywords.Contains(CardKeyword.Ethereal),"keyword sets add and remove only on preview clone");
+var conflict=previewEvidence with {Evidence=previewEvidence.Evidence with {AddedKeywords=[CardKeyword.Retain],RemovedKeywords=[CardKeyword.Retain]}};
+Assert(NativeCardPreview.CreatePartial(previewSource,ThirdPartyCandidate.FreezeAutomatic(conflict,fixedModel,native,1,1)) is null,"conflicting keyword projection degrades without guessing order");
+
+// Historical fixture expectations remain version scoped; current official acquisition hooks are checked separately.
+string currentMore=Sample("MoreEnchantments","0.4.15");
+var currentScan=Scan(currentMore,Types(currentMore,"MoreEnchantmentsMod"));
+foreach(var name in new[]{"BloodlineMemory","PhantomCopy"})Assert(!currentScan.Models["MoreEnchantmentsMod."+name].Behavior.HasFlag(ModelBehavior.UnresolvedLifecycle),"current official host event hook is not a required initialization proof: "+name);
+string standalonePath=Sample("MoreEnchantStandalone","v0.12.3.1");
+var standaloneScan=Scan(standalonePath,Types(standalonePath,"MoreEnchant.Enchantments"));
+foreach(string type in new[]{"UltimateStrikeEnchantment","UltimateDefendEnchantment"})
+    Assert(standaloneScan.Models["MoreEnchant.Enchantments."+type].Rules.Any(r=>r.Kind==ParameterKind.NativeFixed&&r.Choices is [{Input:1}]),"async typed native fixed input: "+type);
+foreach(string type in new[]{"ExtraHitEnchantment","GuiltCurseEnchantment","SnakebiteEnchantment"})
+    Assert(standaloneScan.Models["MoreEnchant.Enchantments."+type].Diagnostics.Contains("NativeModelPoolParameterForwarding"),"shared native pool input associated: "+type);
+
+// Native applicability owns target types; a rejected/throwing pair cannot poison the union.
+foreach(var type in new[]{typeof(Fixtures.NativeSelective),typeof(Fixtures.ThrowingEligibility),typeof(Fixtures.SpecialTarget),typeof(MegaCrit.Sts2.Core.Models.Cards.Injury),typeof(MegaCrit.Sts2.Core.Models.Cards.Wound)})
+    MegaCrit.Sts2.Core.Models.ModelDb.Inject(type);
+var nativeSelective=MegaCrit.Sts2.Core.Models.ModelDb.Enchantment<Fixtures.NativeSelective>();
+var throwingEligibility=MegaCrit.Sts2.Core.Models.ModelDb.Enchantment<Fixtures.ThrowingEligibility>();
+var nativeTargets=new MegaCrit.Sts2.Core.Models.CardModel[]{MegaCrit.Sts2.Core.Models.ModelDb.Card<MegaCrit.Sts2.Core.Models.Cards.Injury>().ToMutable(),MegaCrit.Sts2.Core.Models.ModelDb.Card<MegaCrit.Sts2.Core.Models.Cards.Wound>().ToMutable(),MegaCrit.Sts2.Core.Models.ModelDb.Card<Fixtures.SpecialTarget>().ToMutable()};
+foreach(var target in nativeTargets){
+    Assert(ThirdPartyCandidate.CheckStandardCard(nativeSelective,target) is null,"native accepts curse/status/custom target despite type helper and unplayable keyword: "+target.Id);
+    var union=new ThirdPartyPool(new[]{Row(blocked,native),Row(throwingEligibility,native),Row(nativeSelective,native)},new ThirdPartySettings(PerBook:1));
+    Assert(union.HasCandidate(target,15,0,null),"rejected and throwing model preserve another model's legal target: "+target.Id);
+}
+var targetForRecheck=nativeTargets[0];
+var selectedNative=new ThirdPartyPool(new[]{Row(nativeSelective,native)},new ThirdPartySettings(PerBook:1)).TryRoll(targetForRecheck,15,0,0,emptyIds,rngA)!;
+Fixtures.NativeSelective.Allowed=false;
+Assert(selectedNative.GetCardRejection(nativeSelective,targetForRecheck) is not null && selectedNative.Apply(nativeSelective,targetForRecheck,false).Status==ThirdPartyApplyStatus.Rejected,"confirmation repeats native eligibility after candidate selection");
+Fixtures.NativeSelective.Allowed=true;
+Assert(ThirdPartyCandidate.CheckStandardCard(throwingEligibility,nativeTargets[1])?.StartsWith("CardEligibilityFailed:")==true,"native exception rejects only the model/card pair");
+
+var knownRiskIdentity=a with {Id="ENCHANTMENT.STEADFAST_EXHAUST_ENCHANTMENT",ModuleVersionId=Guid.Parse("e2da8c93-12d6-47e8-8d74-e7d0d6d3f20d")};
+Assert(KnownRuntimeIssues.RequiresOptIn(knownRiskIdentity)&&!KnownRuntimeIssues.RequiresOptIn(knownRiskIdentity with {ModuleVersionId=Guid.NewGuid()}),"known upstream failure defaults off only for the tested module; a future module is not inherited");
+
+var riskEntry=new CatalogEntry(knownRiskIdentity,ModelAnalyzer.Unknown("runtime issue fixture"));
+var issueDefaults=new ThirdPartySettings();
+Assert(!riskEntry.DefaultEnabled && !issueDefaults.Allows(knownRiskIdentity,0,riskEntry.DefaultEnabled),"known runtime issue remains admitted but defaults off");
+Assert((issueDefaults with {EnabledModels=new(){[ThirdPartySettings.Key(knownRiskIdentity)]=true}}).Allows(knownRiskIdentity,0,riskEntry.DefaultEnabled),"explicit per-model choice can override local issue default without changing slot rules");
+var restoreIdentity=a with {ModuleVersionId=Guid.Parse("c284a6ef-505a-4c60-b698-5b43fcff6742")};
+Assert(!KnownRuntimeIssues.BlocksRestore(restoreIdentity,false,0),"upstream native deck changes do not globally forbid singleplayer loading");
+Assert(!KnownRuntimeIssues.BlocksRestore(restoreIdentity,true,1)&&!KnownRuntimeIssues.BlocksRestore(restoreIdentity,false,1),"restore protection excludes acts outside the confirmed native callback");
+Assert(!KnownRuntimeIssues.BlocksMultiplayerRestore(restoreIdentity),"upstream native deck changes do not globally forbid multiplayer loading");
+Assert(!KnownRuntimeIssues.BlocksMultiplayerRestore(restoreIdentity with {ModuleVersionId=Guid.NewGuid()}),"restore protection does not silently apply to future source releases");
+Assert(!KnownRuntimeIssues.HasRestoreCondition(restoreIdentity)&&!KnownRuntimeIssues.RequiresOptIn(restoreIdentity),"removed source-wide restore restriction is not shown as a current forced restriction");
+MegaCrit.Sts2.Core.Models.ModelDb.Inject(typeof(Fixtures.ThrowingTagsCard));
+var brokenTags=MegaCrit.Sts2.Core.Models.ModelDb.Card<Fixtures.ThrowingTagsCard>().ToMutable();
+Assert(!MCEnchantingTable.MCEnchantingTableCode.Enchanting.Compatibility.EnchantmentCompatibilityRules.Evaluate("GOOPY",brokenTags).IsAllowed,"a custom card property error rejects only the affected vanilla enchantment pair");
+Assert(MCEnchantingTable.MCEnchantingTableCode.Enchanting.Compatibility.EnchantmentCompatibilityRules.Evaluate("ADROIT",brokenTags).IsAllowed,"unrelated enchantments retain the same custom card after a property error");
+// G: exercise production code without installing artificial mods.
+foreach(var type in new[]{typeof(Fixtures.RuntimeResult),typeof(Fixtures.ComplexDefault),typeof(Fixtures.PermanentWrite),
+    typeof(Fixtures.OnlyDisplay),typeof(Fixtures.NeverSelectable)})
+    MegaCrit.Sts2.Core.Models.ModelDb.Inject(type);
+var beforeRefresh = RegisteredEnchantmentCatalog.Build(null);
+MegaCrit.Sts2.Core.Models.ModelDb.Inject(typeof(Fixtures.Late));
+Assert(!beforeRefresh.Any(e=>e.Identity.TypeName=="Fixtures.Late") &&
+    RegisteredEnchantmentCatalog.Build(null).Any(e=>e.Identity.TypeName=="Fixtures.Late"),"late registration appears in next snapshot");
+var runtime = MegaCrit.Sts2.Core.Models.ModelDb.Enchantment<Fixtures.RuntimeResult>();
+var runtimeRow = Row(runtime,native);
+var variable = ThirdPartyCandidate.FreezeAutomatic(runtimeRow,runtime,native,1,1);
+foreach(int value in new[]{0,1,255,256,65535,65536,int.MaxValue,-1})
+{
+    Fixtures.RuntimeResult.Result=value;
+    var beforeCalls=Fixtures.RuntimeResult.Calls;
+    var changedCard=strike.ToMutable();
+    var response=variable.ApplyChecked(runtime,changedCard,false,true);
+    Assert(response.Status == (ParameterRule.FitsPacket(value)?ThirdPartyApplyStatus.Applied:ThirdPartyApplyStatus.ResultMismatch)
+        && Fixtures.RuntimeResult.Calls==beforeCalls+1 && changedCard.Enchantment?.Amount==value &&
+        (!ParameterRule.FitsPacket(value) || response.ActualEffectiveAmount==value), "native result preserved and checked once "+value);
+    var boundary=native with {Choices=[new(value,value)]};
+    Assert(boundary.NetworkRepresentable()==(value>=0&&value<=65535),"wire choice "+value);
+}
+Fixtures.RuntimeResult.Result=65536;
+Assert(variable.Apply(runtime,strike.ToMutable(),false).ActualEffectiveAmount==65536,"singleplayer preserves 32-bit native amount");
+var huge = native with {Choices=[new(65536,65536)]};
+var wide = new ThirdPartyPool([Row(runtime,huge),pureRow],settings);
+Assert(wide.Count==2 && wide.ForNetwork().Count==1 && !range.NetworkRepresentable(),"wide inputs filtered without range clipping only for multiplayer");
+var complex = MegaCrit.Sts2.Core.Models.ModelDb.Enchantment<Fixtures.ComplexDefault>();
+var gTypes=new[]{"Fixtures.ComplexDefault","Fixtures.PermanentWrite","Fixtures.DefaultWithMutatingEligibility","Fixtures.OnlyDisplay","Fixtures.Unrelated"};
+var gEvidence=Scan(fixturePath,gTypes).Models;
+var complexModel=gEvidence[gTypes[0]];
+var complexRule=complexModel.Rules.Single();
+var complexRow=Row(complex,complexRule) with {Evidence=complexModel};
+Assert(complexRule.DynamicResult && new ThirdPartyPool([complexRow],settings).Count==1 &&
+    ThirdPartyCandidate.FreezeAutomatic(complexRow,complex,complexRule,0,3).Apply(complex,strike.ToMutable(),false).ActualEffectiveAmount==4,
+    "default input zero permits a native dynamic tail");
+var risky = MegaCrit.Sts2.Core.Models.ModelDb.Enchantment<Fixtures.PermanentWrite>();
+var riskyRow=Row(risky,native);
+Assert(new ThirdPartyPool([riskyRow with { Evidence=riskyRow.Evidence with {Behavior=gEvidence[gTypes[1]].Behavior}}],settings).Count==0 &&
+    Fixtures.PermanentWrite.Resource==0,"observable shared-state mutation rejected before invocation");
+var counter=MegaCrit.Sts2.Core.Models.ModelDb.Enchantment<Fixtures.DefaultWithMutatingEligibility>();
+var counterRow=Row(counter,native) with {Evidence=gEvidence[gTypes[2]]};
+var isolated=new ThirdPartyPool([counterRow],settings);
+Assert(isolated.HasCandidate(strike.ToMutable(),15,0,null) && isolated.HasCandidate(strike.ToMutable(),15,0,null) &&
+    (int)typeof(Fixtures.DefaultWithMutatingEligibility).GetField("_checks",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!.GetValue(counter)! == 0,
+    "eligibility counter isolated from canonical instance");
+var displayOnly=MegaCrit.Sts2.Core.Models.ModelDb.Enchantment<Fixtures.OnlyDisplay>();
+Assert(new ThirdPartyPool([Row(displayOnly,native) with {Evidence=gEvidence[gTypes[3]]}],settings).Count==1,"display-only read does not imply effect dependency");
+Assert(gEvidence[gTypes[4]].Rules.Single().Kind==ParameterKind.Unknown,"unknown amount use is not a fixed effect");
+var mock=MegaCrit.Sts2.Core.Models.ModelDb.Enchantment<Fixtures.NeverSelectable>();
+Assert(new ThirdPartyPool([Row(mock,native)],settings).Count==0,"native mock is never an independent candidate");
+var blockedPool=new ThirdPartyPool([Row(blocked,native) with { Evidence=synthetic.Models["Fixtures.Blocked"] }],settings);
+Assert(blockedPool.Count==1 && !blockedPool.HasCandidate(strike.ToMutable(),15,0,null),"unselectable carrier stays out of candidate draws");
+var patch=new HarmonyLib.Harmony("enchantment.tests.eligibility");
+try
+{
+    patch.Patch(typeof(Fixtures.Blocked).GetMethod("CanEnchant")!,postfix:new HarmonyLib.HarmonyMethod(typeof(Fixtures.EligibilityPatch),"Postfix"));
+    Assert(blockedPool.HasCandidate(strike.ToMutable(),15,0,null),"live native patch overrides static false");
+}
+finally { patch.UnpatchAll("enchantment.tests.eligibility"); }
+Assert(new ThirdPartyPool([pureRow,pureRow,fixedRow],settings).Count==1,"duplicate identity quarantined without losing unrelated models");
+var repeatEntry=fixedRow with {Evidence=fixedRow.Evidence with {Rules=[native,native]}};
+Assert(new ThirdPartyPool([repeatEntry],settings).Count==1 &&
+    new ThirdPartyPool([fixedRow with {Evidence=fixedRow.Evidence with {Rules=[native,multi]}}],settings).Count==0,
+    "equivalent evidence deduplicated but conflicting inputs not merged");
+Assert(synthetic.Models["Fixtures.Ranged"].Rules.Single().Confidence==ParameterConfidence.Observed,"direct uniform range promoted without a conditional gate");
+var low=Scan(fixturePath,["Fixtures.DefaultPure","Fixtures.Multi"],new ModelAnalyzer(new(Models:1)));
+Assert(!low.Complete && low.Models["Fixtures.DefaultPure"].Rules.Single().Kind==ParameterKind.ModelDefault &&
+    low.Models["Fixtures.Multi"].Rules.Single().Kind==ParameterKind.Unknown,"source budget retains independently declared default only");
+var groups=RegisteredEnchantmentCatalog.GroupSources(Enumerable.Range(1,26).Append(0), n=>n, n=>n.ToString("D2"));
+Assert(groups.Length==27 && groups.First().Key==0 && groups.Last().Key==26,"earlier source cannot evict existing assemblies");
+var isolatedSources=groups.Select(g=>RegisteredEnchantmentCatalog.AnalyzeSource("fixture-"+g.Key,
+    ()=>g.Key==1?throw new BadImageFormatException():new AssemblyEvidence(true,new()))).ToArray();
+Assert(isolatedSources.Count(x=>x is not null)==26 && isolatedSources[26] is not null,"27 sources with an earlier broken source retain later evidence");
+var unavailableCatalog = new[] { fixedRow }.Select<CatalogEntry, CatalogEntry>(_ =>
+    throw new InvalidOperationException("Disabled pool read catalog"));
+var offPool = new ThirdPartyPool(unavailableCatalog, settings with { Enabled = false });
+Assert(offPool.Count == 0 && !offPool.HasCandidate(choiceCard, 15, 0, _ => throw new Exception("Preview")),
+    "disabled pool never reads an unavailable catalog or previews a model");
+Assert(offPool.ForNetwork().RestoreDirectory(offPool.EffectiveDirectory, EvidenceCache.RuleVersion, true)
+    .EffectiveDigest == offPool.EffectiveDigest, "disabled network directory round-trips without model resolution");
+Assert(SettingsPresentation.Description("[blue]{Poison}[/blue] [gold]X[/gold] {Amount:diff()}", defaultRule)
+    == "[blue]？？？[/blue] [gold]X[/gold] 4", "settings preserve rich markup and use exact result only for Amount");
+Assert(SettingsPresentation.Description("{Amount}", defaultRule with { DynamicResult = true }) == "？？？" &&
+    SettingsPresentation.Description("{Amount}", native) == "？？？", "input alone does not guarantee final amount");
+Assert(new[] { "{N:plural:one|many}", "{A:{B}}", "{{Amount}}", "{A:choose(1):x|y}", "[color={Tone}]x[/color]", "{broken" }
+    .All(raw => SettingsPresentation.Description(raw, defaultRule) is null), "unsafe formatting never flattened");
+void CheckSettingsReason(CatalogEntry entry, string expected)
+{
+    var rejected = new Dictionary<ModelIdentity,string>();
+    var observed = new ThirdPartyPool([entry], settings, rejected);
+    Assert(observed.Count == 0 && SettingsPresentation.Reason(entry, rejected.GetValueOrDefault(entry.Identity)) == expected &&
+        observed.EffectiveDigest == new ThirdPartyPool([entry], settings).EffectiveDigest, "settings rejection " + expected);
+}
+CheckSettingsReason(fixedRow with { Identity = fixedRow.Identity with { SourceReady = false } }, "thirdReasonSource");
+CheckSettingsReason(insufficient, "thirdReasonParameter");
+CheckSettingsReason(insufficient with { Evidence = insufficient.Evidence with { Diagnostics = ["SavedInitializationInputRequired"] } }, "thirdReasonState");
+CheckSettingsReason(fixedRow with { Evidence = fixedRow.Evidence with { Behavior = ModelBehavior.EligibilitySideEffect } }, "thirdReasonEligibility");
+CheckSettingsReason(Row(mock,native), "thirdConflict");
+Assert(SettingsPresentation.Reason(fixedRow, null) == "thirdReasonLifecycle", "missing diagnostic uses neutral fallback");
+var displayRejections = new Dictionary<ModelIdentity,string>();
+var displayPool = new ThirdPartyPool([fixedRow,pureRow],settings,displayRejections);
+Assert(displayPool.Count==2 && displayRejections.Count==0 && displayPool.RuleForDisplay(pureRow.Identity)!=null &&
+    displayPool.EffectiveDigest==new ThirdPartyPool([fixedRow,pureRow],settings).EffectiveDigest,"settings diagnostics do not change eligible pool");
+var originalPool=new ThirdPartyPool([fixedRow],settings);
+var plusOne=new ThirdPartyPool([fixedRow,pureRow],settings);
+var restoredPool=plusOne.RestoreDirectory(originalPool.EffectiveDirectory,EvidenceCache.RuleVersion,false);
+Assert(restoredPool.Count==1 && restoredPool.Contains(fixedRow.Identity) &&
+    restoredPool.EffectiveDirectory==originalPool.EffectiveDirectory,"frozen directory excludes additions even with default-on settings");
+Assert(originalPool.RestoreDirectory(plusOne.EffectiveDirectory,EvidenceCache.RuleVersion,false).Count==1,"missing unused frozen model isolated");
+string changedSource=originalPool.EffectiveDirectory.Replace(fixedRow.Identity.ModuleVersionId.ToString(),Guid.NewGuid().ToString());
+Assert(originalPool.RestoreDirectory(changedSource,EvidenceCache.RuleVersion,false).Count==1,"new build revalidated with matching contract");
+Assert(new ThirdPartyPool([Row(fixedModel,multi)],settings).RestoreDirectory(originalPool.EffectiveDirectory,EvidenceCache.RuleVersion,false).Count==0,
+    "changed native distribution paused on restore");
+bool mpRefused=false;
+try{originalPool.RestoreDirectory(changedSource,EvidenceCache.RuleVersion,true);}catch(InvalidDataException){mpRefused=true;}
+Assert(mpRefused,"multiplayer cannot silently accept divergent binaries");
+Assert(originalPool.RestoreDirectory(originalPool.EffectiveDirectory.Replace("\"RuleVersion\":18","\"RuleVersion\":17"),17,false).Count==1,
+    "legacy version 17 directory supports controlled migration");
+var boundZero=Scan(fixturePath,["Fixtures.SelectedZero","Fixtures.Unknown"]).Models;
+Assert(boundZero["Fixtures.SelectedZero"].Rules.Single().Choices is [{Input:0}] &&
+    boundZero["Fixtures.Unknown"].Rules.Single().Kind==ParameterKind.Unknown,
+    "native zero acquisition is scoped to the selected registry, not unrelated models in its assembly");
+var partials=Scan(fixturePath,["Fixtures.CacheLookup","Fixtures.WritesGold","Fixtures.SelectedCard","Fixtures.ConditionalValue"]).Models;
+Assert(!partials["Fixtures.CacheLookup"].Behavior.HasFlag(ModelBehavior.EligibilitySideEffect) &&
+    partials["Fixtures.WritesGold"].Behavior.HasFlag(ModelBehavior.EligibilitySideEffect),
+    "type cache and a real player gold setter are distinguished");
+Assert(partials["Fixtures.SelectedCard"].Rules is [{Kind:ParameterKind.NativeFixed, Condition:null}] &&
+    partials["Fixtures.ConditionalValue"].Rules.All(r=>r.Kind==ParameterKind.Unknown || r.Condition is not null),
+    "selection guard permits literal input, unresolved conditional amount stays unavailable");
+var payloadOnly=Scan(fixturePath,["Fixtures.SerializedInput"]).Models["Fixtures.SerializedInput"];
+Assert(payloadOnly.Rules.Single().Kind==ParameterKind.Unknown &&
+    payloadOnly.Diagnostics.Contains("SavedInitializationInputRequired"),
+    "an independent saved payload cannot be inferred from lack of Amount reads");

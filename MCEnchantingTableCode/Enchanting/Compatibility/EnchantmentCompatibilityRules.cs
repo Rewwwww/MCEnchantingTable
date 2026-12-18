@@ -40,9 +40,17 @@ internal static class EnchantmentCompatibilityRules
 
     public static CompatibilityResult Evaluate(string enchantmentId, CardModel card)
     {
-        return Rules.TryGetValue(enchantmentId, out Rule? rule)
-            ? rule(card)
-            : CompatibilityResult.Reject("UnreviewedEnchantment");
+        try
+        {
+            return Rules.TryGetValue(enchantmentId, out Rule? rule)
+                ? rule(card)
+                : CompatibilityResult.Reject("UnreviewedEnchantment");
+        }
+        catch (Exception exception)
+        {
+            MainFile.Logger.Warn($"MC enchantment suitability failed: enchantment={enchantmentId}, card={card.Id}: {exception.Message}");
+            return CompatibilityResult.Reject("CardPropertyUnavailable");
+        }
     }
 
     private static CompatibilityResult AlwaysAllow(CardModel _) => CompatibilityResult.Allowed;

@@ -1,4 +1,5 @@
 using Godot;
+using MCEnchantingTable.MCEnchantingTableCode.Enchanting.ThirdParty;
 using MCEnchantingTable.MCEnchantingTableCode.Assets;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Audio.Debug;
@@ -25,11 +26,20 @@ internal static class EnchantController
         Func<bool>? validateOpportunity = null,
         Func<Task<bool>>? commitOpportunity = null,
         Func<Task>? afterEnchantApplied = null,
-        bool playLocalFeedback = true)
+        bool playLocalFeedback = true,
+        EnchantSession? developmentSession = null,
+        RunEnchantmentRules? authorityRules = null,
+        EnchantSession? transactionSession = null)
     {
+        var session = transactionSession ?? developmentSession;
+        bool reserved = false;
+        bool mutating = false;
         try
         {
-            if (!MCEnchantmentConfig.ValidateCandidate(card, candidate, out string rejectionReason))
+            if (candidate.ThirdParty is not null &&
+                authorityRules is null && developmentSession?.CanApplyDevelopmentCandidate(card, candidate) != true)
+                return false;
+            if (candidate.ThirdParty is null && !MCEnchantmentConfig.ValidateCandidate(card, candidate, out string rejectionReason, authorityRules?.Vanilla ?? developmentSession?.VanillaRules))
             {
                 MainFile.Logger.Warn(
                     $"Enchant confirmation rejected: card={card.Id}, " +
@@ -49,13 +59,24 @@ internal static class EnchantController
                 return false;
             }
 
-            EnchantmentModel mutable = canonical.ToMutable();
-            EnchantmentModel? applied = CardCmd.Enchant(
-                mutable,
-                card,
-                candidate.Amount);
-            if (applied is null)
+            if (session is not null && !session.ReserveApplication()) return false;
+            reserved = session is not null;
+            if (reserved && transactionSession is null) await EnchantRunSave.Checkpoint();
+            mutating = true;
+            if (candidate.ThirdParty is { } thirdParty)
             {
+                var result = thirdParty.ApplyChecked(canonical, card, multiplayer: authorityRules is not null);
+                if (result.Status != ThirdPartyApplyStatus.Applied)
+                {
+                    if (result.Status == ThirdPartyApplyStatus.Rejected) session?.CancelUnapplied();
+                    else session?.StopAfterUncertainApplication();
+                    MainFile.Logger.Warn($"Third-party enchantment {candidate.EnchantmentModelId}: {result.Reason}");
+                    return false;
+                }
+            }
+            else if (CardCmd.Enchant(canonical.ToMutable(), card, candidate.Amount) is null)
+            {
+                session?.StopAfterUncertainApplication();
                 MainFile.Logger.Error(
                     $"CardCmd.Enchant returned null: card={card.Id}, " +
                     $"enchantment={candidate.EnchantmentModelId}, amount={candidate.Amount}.");
@@ -64,6 +85,7 @@ internal static class EnchantController
 
             if (commitOpportunity is not null && !await commitOpportunity())
             {
+                session?.StopAfterUncertainApplication();
                 MainFile.Logger.Error(
                     $"Enchant opportunity commit failed after CardCmd.Enchant: card={card.Id}, " +
                     $"enchantment={candidate.EnchantmentModelId}, amount={candidate.Amount}.");
@@ -78,11 +100,17 @@ internal static class EnchantController
                 }
                 catch (Exception exception)
                 {
+                    if (session is not null || authorityRules is not null) throw;
                     // An entry-specific secondary effect must not turn an
                     // already-applied enchantment into a gameplay failure.
                     MainFile.Logger.Warn(
                         "Post-enchant effect failed after CardCmd.Enchant succeeded: " + exception);
                 }
+            }
+            if (transactionSession is null && session is not null)
+            {
+                session.CompleteApplication();
+                await EnchantRunSave.Checkpoint();
             }
 
             if (playLocalFeedback)
@@ -94,6 +122,11 @@ internal static class EnchantController
         }
         catch (Exception exception)
         {
+            if (reserved)
+            {
+                if (mutating) session?.StopAfterUncertainApplication();
+                else session?.CancelUnapplied();
+            }
             MainFile.Logger.Error(
                 $"CardCmd.Enchant failed: card={card.Id}, " +
                 $"enchantment={candidate.EnchantmentModelId}, amount={candidate.Amount}. " +

@@ -1,6 +1,10 @@
 using System.Reflection;
 using System.Reflection.Emit;
 using HarmonyLib;
+using MCEnchantingTable.MCEnchantingTableCode.Enchanting.ThirdParty;
+using MegaCrit.Sts2.Core.Runs;
+using MegaCrit.Sts2.Core.Multiplayer;
+using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Multiplayer.Serialization;
 using MegaCrit.Sts2.Core.Saves.Runs;
 
@@ -10,7 +14,7 @@ internal static class EnchantmentAmountProtocol
 {
     internal const int Version = 2;
     internal const int AmountBits = 16;
-    internal const int MaxNetworkAmount = (1 << AmountBits) - 1;
+    internal const int MaxNetworkAmount = ParameterRule.PacketMax;
 
     internal static void ValidateInstallation()
     {
@@ -113,6 +117,8 @@ internal static class SerializableEnchantmentSerializePatch
     [HarmonyPrefix]
     private static void LogAmount(SerializableEnchantment __instance)
     {
+        if (!ParameterRule.FitsPacket(__instance.Amount) && RunManager.Instance.NetService?.Type.IsMultiplayer() == true)
+            throw new InvalidDataException($"Unrepresentable enchantment amount for {__instance.Id}.");
         MainFile.Logger.Debug(
             $"[Enchant Amount MP] ProtocolVersion={EnchantmentAmountProtocol.Version} " +
             $"enchantment={__instance.Id} amountBeforeSerialize={__instance.Amount}.");

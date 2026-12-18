@@ -28,6 +28,7 @@ public partial class MainFile : Node
 
         _initialized = true;
         ModConfigRegistry.Register(ModId, new GameplaySettings());
+        Enchanting.EnchantRunSave.Install();
 
         //If you want to use scripts defined in your mod for Godot scenes, uncomment the following line.
         //Godot.Bridge.ScriptManagerBridge.LookupScriptsInAssembly(Assembly.GetExecutingAssembly());

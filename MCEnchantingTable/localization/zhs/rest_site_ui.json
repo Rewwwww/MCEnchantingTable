@@ -1,5 +1,6 @@
 {
   "OPTION_MCENCHANTINGTABLE_ENCHANT.name": "附魔",
-  "OPTION_MCENCHANTINGTABLE_ENCHANT.description": "[purple]附魔[/purple]并回复最大生命值的10%。\uFE00",
+  "OPTION_MCENCHANTINGTABLE_ENCHANT.description": "为一张卡牌[purple]附魔[/purple]，并恢复最大生命值的{HealPercent}%。\uFE00",
+  "OPTION_MCENCHANTINGTABLE_ENCHANT.descriptionNoHeal": "为一张卡牌[purple]附魔[/purple]。\uFE00",
   "OPTION_MCENCHANTINGTABLE_ENCHANT.descriptionDisabled": "[red]你没有可以附魔的卡牌。[/red]"
 }

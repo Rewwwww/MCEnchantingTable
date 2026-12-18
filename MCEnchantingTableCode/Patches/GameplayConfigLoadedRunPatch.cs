@@ -13,7 +13,7 @@ internal static class GameplayConfigLoadedRunPatch
     [HarmonyPrefix]
     internal static void Restore(RunState state)
     {
-        string? json = state.Players
+        string? json = Enchanting.RunEnchantmentRules.For(state)?.GameplayJson ?? state.Players
             .SelectMany(player => player.Relics.OfType<StrangeBook>())
             .Select(book => book.SessionGameplayConfigJson)
             .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));

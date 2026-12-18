@@ -1,4 +1,5 @@
 using Godot;
+using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.addons.mega_text;
 using MCEnchantingTable.MCEnchantingTableCode.Assets;
 using MCEnchantingTable.MCEnchantingTableCode.Enchanting;
@@ -229,10 +230,12 @@ internal sealed partial class EnchantOptionSlot : Button
             SizeFlagsVertical = SizeFlags.ExpandFill,
             BbcodeEnabled = true,
             FitContent = false,
-            ScrollActive = false,
-            AutoSizeEnabled = false,
+            ScrollActive = true,
+            AutoSizeEnabled = true,
+            MinFontSize = 14,
+            MaxFontSize = 18,
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            MouseFilter = MouseFilterEnum.Ignore,
+            MouseFilter = MouseFilterEnum.Pass,
         };
         _description.AddThemeFontSizeOverride("normal_font_size", 18);
         if (regularFont is not null)
@@ -250,15 +253,115 @@ internal sealed partial class EnchantOptionSlot : Button
     public void SetCandidate(MCEnchantmentCandidate candidate)
     {
         Candidate = candidate;
-        EnchantmentModel displayModel = candidate.CreateDisplayModel();
-        _icon.Texture = MCEnchantingTableAssets.LoadTexture(candidate.IconPath);
-        _title.Text = displayModel.Title.GetFormattedText();
-        _level.Text = candidate.Level.ToString();
-        _description.Text = displayModel.DynamicDescription.GetFormattedText();
+        _icon.Texture = null;
+        if (candidate.ThirdParty is not null)
+        {
+            try
+            {
+                SetPreview(candidate);
+            }
+            catch (Exception exception)
+            {
+                MainFile.Logger.Warn($"Using original description for {candidate.EnchantmentModelId}: {exception.Message}");
+                try { SetOriginalDescription(candidate); }
+                catch (Exception fallbackError)
+                {
+                    MainFile.Logger.Warn($"Original enchantment text unavailable for {candidate.EnchantmentModelId}: {fallbackError.Message}");
+                    _title.Text = candidate.EnchantmentModelId.Entry;
+                    _level.Text = string.Empty;
+                    _description.Text = candidate.EnchantmentModelId.ToString();
+                }
+            }
+        }
+        else
+        {
+            SetPreview(candidate);
+        }
+
+        AppendSafeProjection(candidate);
+        _description.TooltipText = _description.GetParsedText();
+        _description.GetVScrollBar().Value = 0;
+
         _image.Visible = false;
         _candidateContent.Visible = true;
         Disabled = false;
         SetSelected(false);
+    }
+
+    private void SetOriginalDescription(MCEnchantmentCandidate candidate, bool keepHeading = false)
+    {
+        string entry = candidate.EnchantmentModelId.Entry;
+        if (!keepHeading)
+        {
+            _title.Text = LocString.GetIfExists("enchantments", entry + ".title")?.GetRawText() ?? entry;
+            _level.Text = string.Empty;
+        }
+        var description = LocString.GetIfExists("enchantments", entry + ".description")
+            ?? LocString.GetIfExists("enchantments", entry + ".extraCardText");
+        if (description is null) { _description.Text = string.Empty; return; }
+        description.Add("Amount", candidate.ThirdParty?.EffectiveAmount ?? candidate.Amount);
+        try { _description.Text = description.GetFormattedText(); }
+        catch { _description.Text = description.GetRawText(); }
+        _description.Text += "\n" + new LocString("settings_ui", "MCENCHANTINGTABLE-V2.descriptionFallback").GetFormattedText();
+    }
+
+    private void SetPreview(MCEnchantmentCandidate candidate)
+    {
+        EnchantmentModel displayModel = candidate.CreateDisplayModel();
+        _icon.Texture = null;
+        try
+        {
+            // The native getter can be patched by the source mod independently
+            // of IconPath. Preserve that contract before using a resource path.
+            _icon.Texture = displayModel.Icon;
+        }
+        catch (Exception exception)
+        {
+            MainFile.Logger.Warn($"Native enchantment icon unavailable for {candidate.EnchantmentModelId}: {exception.Message}");
+        }
+        if (_icon.Texture is null)
+        {
+            try
+            {
+                string iconPath = candidate.ThirdParty is null ? candidate.IconPath : displayModel.IconPath;
+                _icon.Texture = ResourceLoader.Exists(iconPath) ? MCEnchantingTableAssets.LoadTexture(iconPath) : null;
+            }
+            catch (Exception exception)
+            {
+                MainFile.Logger.Warn($"Enchantment icon path unavailable for {candidate.EnchantmentModelId}: {exception.Message}");
+            }
+        }
+        _title.Text = displayModel.Title.GetFormattedText();
+        _level.Text = candidate.ThirdParty is null ? candidate.Level.ToString() :
+            displayModel.ShowAmount ? displayModel.DisplayAmount.ToString(System.Globalization.CultureInfo.CurrentCulture) : string.Empty;
+        // Assigning Amount does not run a custom recalculation of named variables.
+        // Preserve native text rather than presenting uninitialized zeroes as effects.
+        if (candidate.ThirdParty is not null && displayModel.DynamicVars.Values.Any() &&
+            displayModel.GetType().GetMethod(nameof(EnchantmentModel.RecalculateValues))?.DeclaringType != typeof(EnchantmentModel))
+        {
+            SetOriginalDescription(candidate, keepHeading: true);
+            return;
+        }
+        _description.Text = displayModel.DynamicDescription.GetFormattedText();
+        if (candidate.ThirdParty is not null &&
+            _description.Text == "enchantments." + candidate.EnchantmentModelId.Entry + ".description")
+            SetOriginalDescription(candidate, keepHeading: true);
+    }
+
+    private void AppendSafeProjection(MCEnchantmentCandidate candidate)
+    {
+        if (candidate.ThirdParty?.EnergyCostDelta is { } delta)
+        {
+            var text = new LocString("settings_ui", "MCENCHANTINGTABLE-V2.previewEnergyDelta");
+            text.Add("Amount", delta.ToString("+0;-0;0", System.Globalization.CultureInfo.CurrentCulture));
+            _description.Text += "\n" + text.GetFormattedText();
+        }
+        if (candidate.ThirdParty?.AddedKeyword is { } keyword)
+        {
+            string key = MegaCrit.Sts2.Core.Helpers.StringHelper.Slugify(keyword.ToString());
+            string title = new LocString("card_keywords", key + ".title").GetFormattedText();
+            _description.Text += $"\n[gold]+ {title}[/gold]";
+        }
     }
 
     public void ClearCandidate()
@@ -271,6 +374,7 @@ internal sealed partial class EnchantOptionSlot : Button
         _title.Text = string.Empty;
         _level.Text = string.Empty;
         _description.Text = string.Empty;
+        _description.TooltipText = string.Empty;
         _image.Visible = true;
         _candidateBackground.SelfModulate = EmptyEntryColor;
         _candidateContent.Visible = false;

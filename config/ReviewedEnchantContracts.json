@@ -1,0 +1,48 @@
+[
+  {
+    "Identity": {
+      "Id": "ENCHANTMENT.ME_CURSED_MIGHT",
+      "TypeName": "MoreEnchantmentsMod.CursedMight",
+      "Origin": 2,
+      "ModId": "MoreEnchantments",
+      "ModVersion": "0.4.14",
+      "AssemblyIdentity": "MoreEnchantments, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null",
+      "WorkshopItemId": null,
+      "SourceReady": true,
+      "ModuleVersionId": "37acbcf5-8e8f-4501-b7a8-211472e5c7b2"
+    },
+    "RuleVersion": 17,
+    "Environment": "AABDDD788FA0508B3F25F4D688F34C121FD7BD563ADE3D322B4A96B08ED84ED3",
+    "Input": 1,
+    "Effective": 1,
+    "Scope": {
+      "Type": 2,
+      "CostsX": false,
+      "Target": "Self"
+    },
+    "Assertions": 63
+  },
+  {
+    "Identity": {
+      "Id": "ENCHANTMENT.ME_PLANNED",
+      "TypeName": "MoreEnchantmentsMod.Planned",
+      "Origin": 2,
+      "ModId": "MoreEnchantments",
+      "ModVersion": "0.4.14",
+      "AssemblyIdentity": "MoreEnchantments, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null",
+      "WorkshopItemId": null,
+      "SourceReady": true,
+      "ModuleVersionId": "37acbcf5-8e8f-4501-b7a8-211472e5c7b2"
+    },
+    "RuleVersion": 17,
+    "Environment": "AABDDD788FA0508B3F25F4D688F34C121FD7BD563ADE3D322B4A96B08ED84ED3",
+    "Input": 1,
+    "Effective": 1,
+    "Scope": {
+      "Type": 2,
+      "CostsX": false,
+      "Target": "Self"
+    },
+    "Assertions": 63
+  }
+]

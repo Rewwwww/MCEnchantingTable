@@ -1,9 +1,10 @@
 <Project Sdk="Godot.NET.Sdk/4.5.1" InitialTargets="CheckDependencyPaths">
   <Import Project=".\Sts2PathDiscovery.props" />
   <PropertyGroup>
-    <TargetFramework>net9.0</TargetFramework><AssemblyName>MCEnchantingTable</AssemblyName><RootNamespace>MCEnchantingTable.Loader</RootNamespace><Version>0.1.6</Version><AssemblyVersion>0.1.6.0</AssemblyVersion><FileVersion>0.1.6.0</FileVersion><InformationalVersion>0.1.6</InformationalVersion>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <TargetFramework>net9.0</TargetFramework><AssemblyName>MCEnchantingTable</AssemblyName><RootNamespace>MCEnchantingTable.Loader</RootNamespace><Version>0.1.7</Version><AssemblyVersion>0.1.7.0</AssemblyVersion><FileVersion>0.1.7.0</FileVersion><InformationalVersion>0.1.7</InformationalVersion>
     <ImplicitUsings>true</ImplicitUsings><Nullable>enable</Nullable><GodotDisabledSourceGenerators>GodotPluginsInitializer</GodotDisabledSourceGenerators><NoWarn>$(NoWarn);MSB3270</NoWarn>
-    <BetaSts2DataDir Condition="'$(BetaSts2DataDir)' == ''">$(MSBuildProjectDirectory)\..\Game_Resources\StS2_Decompiled_Beta_v0.114\.godot\mono\temp\bin\Debug</BetaSts2DataDir>
+    <BetaSts2DataDir Condition="'$(BetaSts2DataDir)' == ''">$(MSBuildProjectDirectory)\..\Game_Resources\StS2_Decompiled_Beta_v0.115\.godot\mono\temp\bin\Debug</BetaSts2DataDir>
     <ReleaseSts2DataDir Condition="'$(ReleaseSts2DataDir)' == ''">$(MSBuildProjectDirectory)\..\Game_Resources\StS2_Decompiled_Stable_v0.111.1\.godot\mono\temp\bin\Debug</ReleaseSts2DataDir>
     <VariantBuildRoot>$(MSBuildProjectDirectory)\artifacts\variants\$(Configuration)</VariantBuildRoot>
     <PackageRoot>$(MSBuildProjectDirectory)\artifacts\publish\MCEnchantingTable</PackageRoot>
@@ -12,7 +13,7 @@
     <Reference Include="sts2"><HintPath>$(ReleaseSts2DataDir)\sts2.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="0Harmony"><HintPath>$(ReleaseSts2DataDir)\0Harmony.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="GodotSharp"><HintPath>$(ReleaseSts2DataDir)\GodotSharp.dll</HintPath><Private>false</Private></Reference>
-    <Compile Remove="MCEnchantingTableCode\**\*.cs" /><Compile Remove="MCEnchantingTable\**\*.cs" />
+    <Compile Include="Loader\**\*.cs" />
     <EmbeddedResource Remove="MCEnchantingTable\**" /><None Include="MCEnchantingTable.json" /><None Include="mc-enchanting-variants.manifest" /><None Include="project.godot" /><None Include="MCEnchantingTable\**" />
   </ItemGroup>
   <Target Name="CheckDependencyPaths">

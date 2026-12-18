@@ -1,0 +1,32 @@
+<Project>
+  <PropertyGroup>
+    <HostVariant Condition="'$(HostVariant)' == ''">test</HostVariant>
+    <BaseIntermediateOutputPath>../../../.mc-enchanting-tests/$(HostVariant)/obj/</BaseIntermediateOutputPath>
+    <BaseOutputPath>../../../.mc-enchanting-tests/$(HostVariant)/bin/</BaseOutputPath>
+  </PropertyGroup>
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <DefineConstants>$(DefineConstants);ENCHANT_TESTS</DefineConstants>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../../config/KnownRuntimeIssues.json" LogicalName="MCEnchantingTable.KnownRuntimeIssues.json" />
+    <Compile Include="../../MCEnchantingTableCode/Enchanting/ThirdParty/*.cs" />
+    <Compile Include="../../MCEnchantingTableCode/Enchanting/MCEnchantmentCandidate.cs" />
+    <Compile Include="../../MCEnchantingTableCode/Enchanting/MCEnchantmentLevel.cs" />
+    <Compile Include="*.cs.test" />
+    <Compile Include="../../MCEnchantingTableCode/Enchanting/Compatibility/EnchantmentCompatibilityRules.cs" />
+    <Compile Include="../../MCEnchantingTableCode/Enchanting/Compatibility/CompatibilityResult.cs" />
+    <Compile Include="../../MCEnchantingTableCode/Config/ThirdPartyPreferences.cs" />
+    <Reference Include="sts2" HintPath="$(GameBin)/sts2.dll" />
+    <Reference Include="0Harmony" HintPath="$(GameBin)/0Harmony.dll" />
+    <Reference Include="GodotSharp" HintPath="$(GameBin)/GodotSharp.dll" />
+  </ItemGroup>
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+</Project>
+
+

@@ -117,7 +117,10 @@ internal sealed partial class EnchantCardSlot : Button
         _cardNode.MouseFilter = MouseFilterEnum.Ignore;
         _cardContainer.AddChildSafely(_cardNode);
         _emptyPlus.Visible = false;
+        var shownNode = _cardNode;
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        if (!GodotObject.IsInstanceValid(this) || !IsInsideTree() ||
+            !ReferenceEquals(_cardNode, shownNode) || !GodotObject.IsInstanceValid(shownNode)) return;
         FitCardToSlot();
         _cardNode.UpdateVisuals(PileType.Deck, CardPreviewMode.Normal);
     }

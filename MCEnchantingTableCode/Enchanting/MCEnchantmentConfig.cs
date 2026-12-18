@@ -24,16 +24,12 @@ internal static class MCEnchantmentConfig
 
     public static IReadOnlyList<Entry> Entries => Current.Entries;
 
-    public static bool CanAnyEnchant(CardModel card) => Entries.Any(entry =>
-        entry.CanonicalModel.CanEnchant(card) &&
-        MCEnchantCompatibility.CanEnchantSafely(entry, card));
-
     public static bool ValidateCandidate(
         CardModel card,
         MCEnchantmentCandidate candidate,
-        out string reason)
+        out string reason, RuntimeConfig? rules = null)
     {
-        Entry? entry = Entries.FirstOrDefault(candidateEntry =>
+        Entry? entry = (rules ?? Current).Entries.FirstOrDefault(candidateEntry =>
             candidateEntry.ModelId == candidate.EnchantmentModelId);
         if (entry is null)
         {
@@ -46,9 +42,9 @@ internal static class MCEnchantmentConfig
             reason = "Candidate level or amount does not match the active gameplay config.";
             return false;
         }
-        if (!entry.CanonicalModel.CanEnchant(card))
+        if (ThirdParty.ThirdPartyCandidate.CheckStandardCard(entry.CanonicalModel, card) is { } rejection)
         {
-            reason = "Canonical CanEnchant returned false.";
+            reason = rejection;
             return false;
         }
         CompatibilityResult compatibility = MCEnchantCompatibility.Evaluate(entry, card);
@@ -66,6 +62,11 @@ internal static class MCEnchantmentConfig
         GameplayConfig document = GameplayConfigCodec.Load(
             GameplaySettings.SerializeGameplaySettings(), DefaultSettingsFactory.CreateDefaultConfig(),
             message => MainFile.Logger.Warn("Gameplay config: " + message));
+        return FromConfig(document);
+    }
+
+    internal static RuntimeConfig FromConfig(GameplayConfig document)
+    {
         List<Entry> entries = [];
         foreach (EnchantmentSettings source in document.Enchantments.OrderBy(e => e.Id, StringComparer.Ordinal))
         {

@@ -1,6 +1,7 @@
 using MCEnchantingTable.MCEnchantingTableCode.Assets;
 using MCEnchantingTable.MCEnchantingTableCode.Compatibility;
 using MCEnchantingTable.MCEnchantingTableCode.Enchanting;
+using MCEnchantingTable.MCEnchantingTableCode.Networking;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.GameActions;
 using MegaCrit.Sts2.Core.Entities.Players;
@@ -24,15 +25,25 @@ public sealed class EnchantRestSiteOption : RestSiteOption
     internal EnchantButtonState State => RestSiteEnchantController.IsOpportunityUsed(Owner)
         ? EnchantButtonState.AlreadyUsed
         : RestSiteEnchantController.CanEnchant(Owner) &&
-          Owner.Deck.Cards.Any(MCEnchantmentConfig.CanAnyEnchant)
+          Owner.Deck.Cards.Any(card => EnchantRunNetwork.Current(Owner, false)?.HasCandidate(card) ??
+              _session.HasCandidate(Owner, card))
             ? EnchantButtonState.Available
             : EnchantButtonState.NoValidCard;
 
     public override bool IsEnabled => State == EnchantButtonState.Available;
 
-    public override LocString Description => new(
-        "rest_site_ui",
-        $"OPTION_{OptionId}.description{(IsEnabled ? string.Empty : "Disabled")}");
+    public override LocString Description
+    {
+        get
+        {
+            if (!IsEnabled) return new LocString("rest_site_ui", $"OPTION_{OptionId}.descriptionDisabled");
+            var percent = EnchantEntranceAdapter.CampfireHealPercent(Owner);
+            if (percent <= 0) return new LocString("rest_site_ui", $"OPTION_{OptionId}.descriptionNoHeal");
+            var description = new LocString("rest_site_ui", $"OPTION_{OptionId}.description");
+            description.Add("HealPercent", percent.ToString("0.############################", System.Globalization.CultureInfo.CurrentCulture));
+            return description;
+        }
+    }
 
     public override IEnumerable<string> AssetPaths =>
         new[]
@@ -47,6 +58,15 @@ public sealed class EnchantRestSiteOption : RestSiteOption
     {
     }
 
+#if ENCHANT_TESTS
+    internal bool EnableIsolatedThirdPartyFromLocal()
+    {
+        if (!RestSiteEnchantController.TryCreateEncounterKey(Owner, out string encounterKey)) return false;
+        _session.Configure(Owner, encounterKey);
+        _session.EnableIsolatedThirdPartyFromLocal();
+        return true;
+    }
+#endif
     public override async Task<bool> OnSelect()
     {
         if (!RestSiteEnchantController.TryCreateEncounterKey(Owner, out string encounterKey))
@@ -69,7 +89,25 @@ public sealed class EnchantRestSiteOption : RestSiteOption
             return true;
         }
 
+        var authority = EnchantRunNetwork.Current(Owner, false);
+        if (authority is null && EnchantRunNetwork.UsesAuthority(Owner)) return false;
         uint choiceId = RunManager.Instance.PlayerChoiceSynchronizer.ReserveChoiceId(Owner);
+        if (authority is { } network)
+        {
+            network.BeginRest();
+            try
+            {
+                if (!RestSiteEnchantMultiplayer.IsLocalChooser(Owner))
+                    return (await RunManager.Instance.PlayerChoiceSynchronizer.WaitForRemoteChoice(Owner, choiceId)).AsIndex() == 1
+                        && await network.WaitForCommit();
+                var result = await EnchantScreen.ShowChoice(Owner, _session, network: network);
+                if (RunManager.Instance.NetService.IsConnected)
+                    RunManager.Instance.PlayerChoiceSynchronizer.SyncLocalChoice(Owner, choiceId,
+                        PlayerChoiceResult.FromIndex(result.Success ? 1 : 0));
+                return result.Success;
+            }
+            finally { network.EndRest(); }
+        }
         RestSiteEnchantMultiplayer.Begin(Owner, encounterKey, choiceId);
         if (RestSiteEnchantMultiplayer.IsLocalChooser(Owner))
         {

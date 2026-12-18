@@ -1,0 +1,26 @@
+namespace MCEnchantingTable.MCEnchantingTableCode
+{
+    internal static class MainFile
+    {
+        internal static readonly TestLogger Logger = new();
+        internal sealed class TestLogger
+        {
+            internal void Warn(string message) => Console.Error.WriteLine(message);
+            internal void Info(string message) => Console.WriteLine(message);
+        }
+    }
+}
+
+namespace MCEnchantingTable.MCEnchantingTableCode.Config
+{
+    internal static class DefaultSettingsFactory
+    {
+        internal static TestConfig CreateDefaultConfig() => new(["SHARP"]);
+        internal sealed record TestConfig(string[] Ids)
+        {
+            internal IEnumerable<TestEntry> Enchantments => Ids.Select(id => new TestEntry(id));
+        }
+        internal sealed record TestEntry(string Id);
+    }
+}
+

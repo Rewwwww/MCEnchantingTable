@@ -20,11 +20,12 @@ internal static class AncientEnchantOptionPatch
     [HarmonyPatch(typeof(NEventLayout), nameof(NEventLayout.SetEvent))]
     private static void AddOption(NEventLayout __instance, EventModel eventModel)
     {
-        if (!EnchantEntranceAdapter.CanShowAncientEnchant() ||
-            __instance is not NAncientEventLayout ancientLayout ||
+        if (__instance is not NAncientEventLayout ancientLayout ||
             eventModel is not AncientEventModel ancient ||
-            ancient.Owner?.Relics.OfType<MCEnchantingTable.MCEnchantingTableCode.Models.StrangeBook>().Any() != true ||
-            !LocalContext.IsMe(ancient.Owner) ||
+            ancient.Owner is not { } owner ||
+            !EnchantEntranceAdapter.CanShowAncientEnchant(owner) ||
+            owner.Relics.OfType<MCEnchantingTable.MCEnchantingTableCode.Models.StrangeBook>().Any() != true ||
+            !LocalContext.IsMe(owner) ||
             ancientLayout.GetNodeOrNull<AncientEnchantOption>(AncientEnchantOption.NodeName) is not null)
         {
             return;

@@ -13,7 +13,7 @@ internal static class HostVersionDetector
         return release?.Version switch
         {
             "v0.111.1" => HostApiFamily.Release,
-            "v0.114.0" => HostApiFamily.Beta,
+            "v0.115.0" => HostApiFamily.Beta,
             _ => HostApiFamily.Unknown
         };
     }

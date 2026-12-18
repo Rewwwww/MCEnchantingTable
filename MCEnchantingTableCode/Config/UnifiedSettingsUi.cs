@@ -1,5 +1,7 @@
 using BaseLib.Config;
 using Godot;
+using MegaCrit.Sts2.Core.Models;
+using MCEnchantingTable.MCEnchantingTableCode.Enchanting.ThirdParty;
 using MCEnchantingTable.MCEnchantingTableCode.UI.Compatibility;
 using MCEnchantingTable.MCEnchantingTableCode.Enchanting.Compatibility;
 using MegaCrit.Sts2.Core.Localization;
@@ -45,7 +47,7 @@ internal static class UnifiedSettingsUi
             GameplaySettings.SetupFocusNeighbors(parent);
         }
 
-        VBoxContainer Section(Control owner, string key, string title, bool collapsed = false)
+        VBoxContainer Section(Control owner, string key, string title, bool collapsed = false, Action<VBoxContainer>? populate = null)
         {
             var section = settings.CreateSettingsSection(!expanded.GetValueOrDefault(key, !collapsed));
             // Keep BaseLib's arrow, focus, sounds and expansion lifecycle. Only the dynamic title differs.
@@ -57,7 +59,19 @@ internal static class UnifiedSettingsUi
             label.AddThemeFontSizeOverride("bold_font_size", titleSize);
             for (Node? node = label.GetParent(); node is Control control && node != section; node = node.GetParent())
                 control.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
-            section.OnToggled += value => expanded[key] = value;
+            bool populated = false;
+            void Populate()
+            {
+                if (populated || populate is null) return;
+                populated = true;
+                populate(section.ContentContainer);
+                Callable.From(() => { if (GodotObject.IsInstanceValid(parent)) GameplaySettings.SetupFocusNeighbors(parent); }).CallDeferred();
+            }
+            section.OnToggled += value =>
+            {
+                expanded[key] = value;
+                if (value) Populate();
+            };
             if (owner == body)
                 owner.AddChild(section);
             else
@@ -67,6 +81,7 @@ internal static class UnifiedSettingsUi
                 owner.AddChild(indent);
                 indent.AddChild(section);
             }
+            if (expanded.GetValueOrDefault(key, !collapsed)) Populate();
             return section.ContentContainer;
         }
 
@@ -96,6 +111,7 @@ internal static class UnifiedSettingsUi
         }
         Toggle(settings, standard, Text("remainder"), GameplaySettings.LocalCurrent.BookGain.RemainderCompensation,
             b => settings.Edit(c => c.BookGain.RemainderCompensation = b));
+        Hint(standard, Text("remainderHint"));
 
         var blitz = Section(dropRules, "blitzDropRules", Text("modeBlitz"));
         foreach (var property in typeof(BlitzDropSettings).GetProperties())
@@ -220,6 +236,117 @@ internal static class UnifiedSettingsUi
                 value => settings.Edit(c => section(c).HealPercent = (decimal)value));
         }
 
+        var third = Section(body, "third-party", Text("thirdTitle"));
+        var preferences = GameplaySettings.LocalThirdParty;
+        var refresh = new List<Action>();
+        void ChangeThird(Action<ThirdPartyPreferences> edit)
+        {
+            settings.EditThirdParty(edit);
+            foreach (var update in refresh) update();
+        }
+        Hint(third, Text("thirdLocalHint"));
+        Toggle(settings, third, Text("thirdEnabled"), preferences.Enabled, value => ChangeThird(p => p.Enabled = value));
+        Number(settings, third, Text("thirdPerBook"), preferences.PerBookPercent, 0, 100, 1,
+            value => ChangeThird(p => p.PerBookPercent = (int)value), true);
+        Number(settings, third, Text("thirdCap"), preferences.Cap, 0, 999, 1,
+            value => ChangeThird(p => p.Cap = (int)value));
+        Number(settings, third, Text("thirdDecay"), preferences.DecayPercent, 0, 100, 1,
+            value => ChangeThird(p => p.DecayPercent = (int)value), true);
+        Hint(third, Text("thirdDecayHint"));
+        // Only the management counters need live metadata here. A broken directory
+        // must not prevent changing the global switch or restoring defaults.
+        try { BuildManagement(); }
+        catch (Exception e) { MainFile.Logger.Warn($"Third-party settings directory unavailable: {e.Message}"); }
+
+        void BuildManagement()
+        {
+            var entries = RegisteredEnchantmentCatalog.Entries.Where(e => e.Identity.Origin == ModelOrigin.ThirdParty).ToArray();
+            var sources = entries.GroupBy(e => e.Identity.ModId!, StringComparer.Ordinal).OrderBy(g => g.Key, StringComparer.Ordinal).ToArray();
+            var rejected = new Dictionary<ModelIdentity, string>();
+            var pool = new ThirdPartyPool(entries, new(), rejected);
+            Section(third, "third-party/manage", FormatText("thirdManage",
+                ("Mods", sources.Length.ToString())), true, management =>
+            {
+                if (sources.Length == 0) { Hint(management, Text("thirdEmpty")); return; }
+                Dictionary<string, EnchantmentModel> models;
+                try
+                {
+                    models = ThirdPartyPool.Unique(ModelDb.All.OfType<EnchantmentModel>(), model => model.Id.ToString())
+                        .ToDictionary(model => model.Id.ToString(), StringComparer.Ordinal);
+                }
+                catch (Exception e)
+                {
+                    MainFile.Logger.Warn($"Third-party settings model lookup unavailable: {e.Message}");
+                    return;
+                }
+                foreach (var source in sources)
+                {
+                    var first = source.First().Identity;
+                    string sourceName = source.Key;
+                    if (models.TryGetValue(first.Id, out var model))
+                        sourceName = MegaCrit.Sts2.Core.Modding.AssemblyInfo.ModForType(model.GetType(), out _)?.manifest?.name ?? source.Key;
+                    var sourceBody = Section(management, "third-party/mod/" + source.Key, SafeTitle(sourceName));
+                    Hint(sourceBody, FormatText("thirdCounts", ("Found", source.Count().ToString())));
+                    Toggle(settings, sourceBody, Text("thirdSourceEnabled"), preferences.Sources.GetValueOrDefault(source.Key, true),
+                        value => ChangeThird(p => ThirdPartyPreferences.Set(p.Sources, source.Key, value, true)));
+                    Section(sourceBody, "third-party/list/" + source.Key, Text("thirdModels"), true, list =>
+                    {
+                        foreach (var entry in source)
+                        {
+                            string key = ThirdPartySettings.Key(entry.Identity);
+                            bool ready = pool.Contains(entry.Identity);
+                            models.TryGetValue(entry.Identity.Id, out var canonical);
+                            string title = SafeLoc(canonical, ".title") ?? entry.Identity.Id;
+                            Section(list, "third-party/model/" + key, SafeTitle(title), true, detail =>
+                            {
+                                var description = SafeLoc(canonical, ".description", pool.RuleForDisplay(entry.Identity));
+                                if (description is not null)
+                                {
+                                    var label = ModConfig.CreateRawLabelControl(description, 18);
+                                    ConfigureText(label);
+                                    detail.AddChild(label);
+                                }
+                                if (KnownRuntimeIssues.HasRestoreCondition(entry.Identity)) Hint(detail, Text("thirdRestoreConditionHint"));
+                                if (ready && !entry.DefaultEnabled) Hint(detail, Text(KnownRuntimeIssues.RequiresOptIn(entry.Identity)
+                                    ? "thirdRuntimeIssueHint" : "thirdSupplementHint"));
+                                var status = Hint(detail, "");
+                                void RefreshStatus()
+                                {
+                                    string state = !ready ? "thirdPaused"
+                                        : !preferences.Enabled ? "thirdGlobalOff" : !preferences.Sources.GetValueOrDefault(source.Key, true) ? "thirdSourceOff"
+                                        : !preferences.EnabledModels.GetValueOrDefault(key, entry.DefaultEnabled) ? "thirdModelOff"
+                                        : preferences.Positions.GetValueOrDefault(key, 7) == 0 ? "thirdNoSlots" : "thirdReady";
+                                    status.Text = Text(state);
+                                }
+                                refresh.Add(RefreshStatus);
+                                RefreshStatus();
+                                if (!ready)
+                                {
+                                    rejected.TryGetValue(entry.Identity, out var reason);
+                                    MainFile.Logger.Warn($"Unavailable enchantment {entry.Identity.Id}: {reason ?? "UnavailableIdentity"}; {string.Join(", ", entry.Evidence.Diagnostics)}");
+                                    Hint(detail, Text(SettingsPresentation.Reason(entry, reason)));
+                                    return;
+                                }
+                                Toggle(settings, detail, Text("thirdModelEnabled"),
+                                    preferences.EnabledModels.GetValueOrDefault(key, entry.DefaultEnabled),
+                                    value => ChangeThird(p => p.EnabledModels[key] = value));
+                                for (int position = 0; position < 3; position++)
+                                {
+                                    int bit = 1 << position;
+                                    Toggle(settings, detail, Text("thirdSlot" + (position + 1)),
+                                        (preferences.Positions.GetValueOrDefault(key, 7) & bit) != 0, value => ChangeThird(p =>
+                                        {
+                                            int mask = p.Positions.GetValueOrDefault(key, 7);
+                                            ThirdPartyPreferences.Set(p.Positions, key, value ? mask | bit : mask & ~bit, 7);
+                                        }));
+                                }
+                            });
+                        }
+                    });
+                }
+            });
+        }
+
         // One centered native BaseLib button; confirmation and reset behavior remain unchanged.
         var reset = settings.CreateSettingsButton(Text("reset"), async () =>
         {
@@ -239,6 +366,35 @@ internal static class UnifiedSettingsUi
         resetMargin.AddThemeConstantOverride("margin_bottom", 32);
         resetMargin.AddChild(reset);
         body.AddChild(resetMargin);
+    }
+
+    private static Label Hint(Control parent, string text)
+    {
+        Label label = new() { Text = text, AutowrapMode = TextServer.AutowrapMode.WordSmart, Modulate = new Color(1, 1, 1, 0.75f) };
+        label.AddThemeFontSizeOverride("font_size", 18);
+        parent.AddChild(label);
+        return label;
+    }
+
+    private static string SafeTitle(string text) => text.Replace("[", "［").Replace("]", "］");
+
+    private static string? SafeLoc(EnchantmentModel? model, string suffix, ParameterRule? rule = null)
+    {
+        if (model is null) return null;
+        try
+        {
+            var loc = LocString.GetIfExists("enchantments", model.Id.Entry + suffix);
+            // Formatting a static string does not instantiate dynamic variables or run model hooks.
+            if (loc is null) return null;
+            string raw = loc.GetRawText();
+            if (!raw.Contains('{') && !raw.Contains('}')) return loc.GetFormattedText();
+            return suffix == ".description" ? SettingsPresentation.Description(raw, rule) : null;
+        }
+        catch (Exception exception)
+        {
+            MainFile.Logger.Warn($"Third-party settings text unavailable for {model.Id}: {exception.Message}");
+            return null;
+        }
     }
 
     private static void ConfigureText(RichTextLabel text)

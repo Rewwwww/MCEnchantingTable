@@ -1,8 +1,8 @@
 using Godot;
+using MCEnchantingTable.MCEnchantingTableCode.Networking;
 using MegaCrit.Sts2.addons.mega_text;
 using MCEnchantingTable.MCEnchantingTableCode.Assets;
 using MCEnchantingTable.MCEnchantingTableCode.Enchanting;
-using MCEnchantingTable.MCEnchantingTableCode.Models;
 using MegaCrit.Sts2.Core.Assets;
 using MegaCrit.Sts2.Core.CardSelection;
 using MegaCrit.Sts2.Core.Context;
@@ -44,11 +44,11 @@ internal sealed partial class EnchantScreen : Control, IOverlayScreen
     private NBackButton _backButton = null!;
     private NConfirmButton _confirmButton = null!;
     private readonly List<EnchantOptionSlot> _optionSlots = [];
-    private readonly EnchantCandidateGenerator _candidateGenerator = new();
     private CardModel? _selectedCard;
     private MCEnchantmentCandidate? _selectedCandidate;
     private bool _selectionInProgress;
     private bool _applicationInProgress;
+    private EnchantRunNetwork? _network;
 
     private EnchantScreen(
         Player player,
@@ -86,8 +86,10 @@ internal sealed partial class EnchantScreen : Control, IOverlayScreen
         EnchantSession session,
         Func<bool>? validateOpportunity = null,
         Func<Task<bool>>? commitOpportunity = null,
-        Func<Task>? afterEnchantApplied = null)
+        Func<Task>? afterEnchantApplied = null,
+        EnchantRunNetwork? network = null)
     {
+        if (session.Stopped) return EnchantChoiceResult.Cancelled;
         if (!LocalContext.IsMe(player) ||
             RunManager.Instance.NetService.Type == NetGameType.Replay ||
             NOverlayStack.Instance is null)
@@ -101,7 +103,7 @@ internal sealed partial class EnchantScreen : Control, IOverlayScreen
             session,
             validateOpportunity,
             commitOpportunity,
-            afterEnchantApplied);
+            afterEnchantApplied) { _network = network };
         NOverlayStack.Instance.Push(screen);
         return await screen._completionSource.Task;
     }
@@ -120,7 +122,8 @@ internal sealed partial class EnchantScreen : Control, IOverlayScreen
 
     public override void _ExitTree()
     {
-        _completionSource.TrySetResult(EnchantChoiceResult.Cancelled);
+        if (!_applicationInProgress)
+            _completionSource.TrySetResult(EnchantChoiceResult.Cancelled);
         base._ExitTree();
     }
 
@@ -219,7 +222,7 @@ internal sealed partial class EnchantScreen : Control, IOverlayScreen
 
     private void BeginCardSelection()
     {
-        if (_selectionInProgress)
+        if (_selectionInProgress || _applicationInProgress)
         {
             return;
         }
@@ -233,7 +236,7 @@ internal sealed partial class EnchantScreen : Control, IOverlayScreen
         try
         {
             List<CardModel> cards = PileType.Deck.GetPile(_player).Cards
-                .Where(MCEnchantmentConfig.CanAnyEnchant)
+                .Where(card => _network?.HasCandidate(card) ?? _session.HasCandidate(_player, card))
                 .ToList();
             if (cards.Count == 0 || NOverlayStack.Instance is null)
             {
@@ -258,7 +261,7 @@ internal sealed partial class EnchantScreen : Control, IOverlayScreen
 
             _selectedCard = selected;
             await _cardSlot.ShowCard(selected);
-            RefreshCandidates(selected);
+            await RefreshCandidates(selected);
         }
         finally
         {
@@ -268,6 +271,7 @@ internal sealed partial class EnchantScreen : Control, IOverlayScreen
 
     private void RemoveSelectedCard()
     {
+        if (_applicationInProgress) return;
         _selectedCard = null;
         _selectedCandidate = null;
         _cardSlot.ClearCard();
@@ -276,6 +280,7 @@ internal sealed partial class EnchantScreen : Control, IOverlayScreen
 
     private void OnBackPressed(NButton _)
     {
+        if (_applicationInProgress) return;
         _selectedCard = null;
         _selectedCandidate = null;
         _cardSlot.ClearCard();
@@ -284,21 +289,16 @@ internal sealed partial class EnchantScreen : Control, IOverlayScreen
         NOverlayStack.Instance?.Remove(this);
     }
 
-    private void RefreshCandidates(CardModel card)
+    private async Task RefreshCandidates(CardModel card)
     {
         ClearCandidates();
-        StrangeBook? book = _player.Relics.OfType<StrangeBook>().SingleOrDefault();
-        int bookCount = book?.BookCount ?? 0;
-        IReadOnlyList<MCEnchantmentCandidate> candidates = _session.GetOrCreateCandidates(
-            card,
-            rng => _candidateGenerator.Generate(
-                card,
-                bookCount,
-                rng));
+        IReadOnlyList<MCEnchantmentCandidate> candidates = _network is { } network
+            ? await network.Select(card) : _session.GetCandidates(_player, card);
+        if (!GodotObject.IsInstanceValid(this) || !ReferenceEquals(_selectedCard, card)) return;
 
         for (int i = 0; i < candidates.Count && i < _optionSlots.Count; i++)
         {
-            _optionSlots[i].SetCandidate(candidates[i]);
+            _optionSlots[candidates[i].Slot].SetCandidate(candidates[i]);
         }
     }
 
@@ -349,13 +349,24 @@ internal sealed partial class EnchantScreen : Control, IOverlayScreen
             slot.Disabled = true;
         }
 
-        if (!await EnchantController.TryApplyCardEnchant(
+        bool applied = _network is { } network
+            ? await network.Confirm(card, candidate)
+            : await EnchantController.TryApplyCardEnchant(
                 card,
                 candidate,
                 _validateOpportunity,
                 _commitOpportunity,
-                _afterEnchantApplied))
+                _afterEnchantApplied,
+                developmentSession: _session);
+        bool attached = GodotObject.IsInstanceValid(this) && IsInsideTree();
+        if (!applied)
         {
+            if (!attached || _session.Stopped)
+            {
+                _completionSource.TrySetResult(EnchantChoiceResult.Cancelled);
+                if (attached) NOverlayStack.Instance?.Remove(this);
+                return;
+            }
             _selectedCandidate = null;
             foreach (EnchantOptionSlot slot in _optionSlots)
             {
@@ -367,14 +378,14 @@ internal sealed partial class EnchantScreen : Control, IOverlayScreen
             return;
         }
 
-        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        if (attached) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         _completionSource.TrySetResult(new EnchantChoiceResult(
             true,
             NetDeckCard.FromModel(card).DeckIndex,
             candidate.EnchantmentModelId,
             candidate.Level,
             candidate.Amount));
-        NOverlayStack.Instance?.Remove(this);
+        if (GodotObject.IsInstanceValid(this) && IsInsideTree()) NOverlayStack.Instance?.Remove(this);
     }
 
     private void UpdateResponsiveLayout()

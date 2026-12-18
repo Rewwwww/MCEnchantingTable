@@ -1,4 +1,5 @@
 using MegaCrit.Sts2.Core.Models;
+using MCEnchantingTable.MCEnchantingTableCode.Enchanting.ThirdParty;
 
 namespace MCEnchantingTable.MCEnchantingTableCode.Enchanting;
 
@@ -14,9 +15,14 @@ internal sealed record MCEnchantmentCandidate(
     string DescriptionKey,
     string IconPath)
 {
+    internal ThirdPartyCandidate? ThirdParty { get; init; }
+    internal int Slot { get; init; }
+
     public EnchantmentModel CreateDisplayModel()
     {
-        EnchantmentModel model = ModelDb.GetById<EnchantmentModel>(EnchantmentModelId).ToMutable();
+        EnchantmentModel canonical = ModelDb.GetById<EnchantmentModel>(EnchantmentModelId);
+        if (ThirdParty is not null) return ThirdParty.CreateDisplayModel(canonical);
+        EnchantmentModel model = canonical.ToMutable();
         model.Amount = Amount;
         model.RecalculateValues();
         return model;

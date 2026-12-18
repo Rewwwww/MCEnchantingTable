@@ -54,14 +54,15 @@ internal static class AncientEnchantController
 
     public static bool CanEnchant(AncientEventModel ancient)
     {
-        if (!EnchantEntranceAdapter.CanShowAncientEnchant()) return false;
         Player? player = ancient.Owner;
-        if (player is null || !TryCreateEncounterKey(ancient, out string encounterKey))
+        if (player is null || !EnchantEntranceAdapter.CanShowAncientEnchant(player) ||
+            !TryCreateEncounterKey(ancient, out string encounterKey))
         {
             return false;
         }
 
-        return FindStrangeBook(player)?.HasAncientEnchantOpportunity(encounterKey) == true;
+        return !EnchantRunSave.IsBlocked(player, encounterKey) &&
+            FindStrangeBook(player)?.HasAncientEnchantOpportunity(encounterKey) == true;
     }
 
     public static bool IsOpportunityUsed(AncientEventModel ancient)
@@ -85,6 +86,7 @@ internal static class AncientEnchantController
             .FirstOrDefault(candidate => candidate.Owner?.NetId == senderId &&
                 string.Equals(candidate.Id.ToString(), ancientId, StringComparison.Ordinal));
         if (ancient?.Owner is not { } player ||
+            RunEnchantmentRules.For(player.RunState) is not null ||
             !TryCreateEncounterKey(ancient, out string expectedKey) ||
             !string.Equals(expectedKey, encounterKey, StringComparison.Ordinal) ||
             deckIndex >= player.Deck.Cards.Count)

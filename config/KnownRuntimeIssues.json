@@ -1,0 +1,12 @@
+[
+  {
+    "ModelId": "ENCHANTMENT.STEADFAST_EXHAUST_ENCHANTMENT",
+    "ModuleVersionId": "e2da8c93-12d6-47e8-8d74-e7d0d6d3f20d",
+    "Evidence": "p2-b-choices-Vanilla/effect-error.txt; p2-b-steadfast-native-Vanilla/effect-error.txt: native Exhaust API mismatch"
+  },
+  {
+    "ModelId": "ENCHANTMENT.DEMON_SHIELD_SHARE_BLOCK_ENCHANTMENT",
+    "ModuleVersionId": "e2da8c93-12d6-47e8-8d74-e7d0d6d3f20d",
+    "Evidence": "7a-Stable-940044943fca42e399918316bd2f550c; 7a-Stable-3cff14f83c044763b1bf62d526527b75: native controller API mismatch"
+  }
+]

@@ -24,8 +24,6 @@
 
 [v0.1.7](https://github.com/Rewwwww/MCEnchantingTable/releases/tag/v0.1.7)
 
-v0.1.6 — Steam 创意工坊正式版 / Steam Workshop release
-
 ## 开发环境
 
 使用以下工具构建：
@@ -63,8 +61,6 @@ Supports Stable v0.111.1 and Beta v0.115.0. Install BaseLib 3.4.9 or later and d
 ## Version
 
 [v0.1.7](https://github.com/Rewwwww/MCEnchantingTable/releases/tag/v0.1.7)
-
-v0.1.6 — Steam 创意工坊正式版 / Steam Workshop release
 
 ## Development
 

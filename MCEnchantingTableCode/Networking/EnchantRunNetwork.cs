@@ -353,12 +353,14 @@ internal sealed class EnchantRunNetwork
         if (item.Resolve(_owner, card) is not { } candidate) return Reject("candidate no longer satisfies frozen rules");
         var ancient = _ancient ? FindAncient(_owner) : null;
         if (_ancient && ancient is null) return Reject("ancient event is no longer active");
+        var before = new Enchanting.ThirdParty.AttachedEnchantments(card);
         bool success = await EnchantController.TryApplyCardEnchant(card, candidate, CanUse,
             () => ancient is null ? RestSiteEnchantController.CommitEnchant(_owner) : AncientEnchantController.CommitEnchant(ancient),
             () => ancient is null ? EnchantEntranceAdapter.ApplyCampfireEnchantSuccess(_owner) : EnchantEntranceAdapter.ApplyAncientEnchantSuccess(_owner),
             playLocalFeedback: LocalContext.IsMe(_owner), authorityRules: rules, transactionSession: _session);
         if (!success) return Reject("standard application or opportunity commit failed");
-        return EnchantApplicationReceipt.Capture(_owner, card, item);
+        return EnchantApplicationReceipt.Capture(_owner, card, item, before,
+            candidate.ThirdParty is { } third ? third.ExpectedEffectiveAmount : item.EffectiveAmount);
     }
 
     private void AcceptReceipt(ulong sender, EnchantApplicationReceipt receipt)

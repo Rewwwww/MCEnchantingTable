@@ -62,6 +62,7 @@ internal static class EnchantController
             if (session is not null && !session.ReserveApplication()) return false;
             reserved = session is not null;
             if (reserved && transactionSession is null) await EnchantRunSave.Checkpoint();
+            var before = candidate.ThirdParty is null ? new AttachedEnchantments(card) : null;
             mutating = true;
             if (candidate.ThirdParty is { } thirdParty)
             {
@@ -74,11 +75,12 @@ internal static class EnchantController
                     return false;
                 }
             }
-            else if (CardCmd.Enchant(canonical.ToMutable(), card, candidate.Amount) is null)
+            else if (!before!.Matches(CardCmd.Enchant(canonical.ToMutable(), card, candidate.Amount),
+                         canonical, candidate.Amount, candidate.Amount, authorityRules is not null))
             {
                 session?.StopAfterUncertainApplication();
                 MainFile.Logger.Error(
-                    $"CardCmd.Enchant returned null: card={card.Id}, " +
+                    $"Unexpected CardCmd.Enchant result: card={card.Id}, " +
                     $"enchantment={candidate.EnchantmentModelId}, amount={candidate.Amount}.");
                 return false;
             }

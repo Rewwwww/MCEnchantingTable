@@ -4,6 +4,11 @@ using MegaCrit.Sts2.Core.Models;
 
 namespace Fixtures;
 
+internal sealed class Stackable : EnchantmentModel
+{
+    public override bool IsStackable => true;
+}
+
 internal sealed class Fixed : EnchantmentModel;
 internal sealed class Multi : EnchantmentModel;
 internal sealed class Ranged : EnchantmentModel;

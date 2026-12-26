@@ -276,6 +276,12 @@ internal static class EnchantRunSave
         {
             var snapshot = ReadSnapshot(json);
             var rules = ValidateDirectory(snapshot, run.Players.Count > 1 || snapshot.Settings.ResolvedModelStates);
+            // Extra payloads are restored by their owner. Inspect the live models only.
+            var registered = ModelDb.All.OfType<EnchantmentModel>().Select(e => e.Id).ToHashSet();
+            foreach (var card in run.Players.SelectMany(player => player.Deck.Cards))
+                foreach (var attached in ThirdParty.AttachedEnchantments.All(card))
+                    if (!registered.Contains(attached.Id) || !ReferenceEquals(attached.Card, card))
+                        throw new InvalidDataException("Invalid restored enchantment: " + attached.Id);
             var data = new RunData();
             foreach (var saved in snapshot.Opportunities)
             {

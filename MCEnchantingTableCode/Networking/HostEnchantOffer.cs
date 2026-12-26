@@ -72,7 +72,7 @@ internal sealed class HostEnchantOffer(Player owner, EnchantSession session, Fun
     internal static string DigestDeck(Player player)
     {
         // Legacy decks keep their old digest. Out-of-packet single-player values must retain all 32 bits.
-        if (player.Deck.Cards.Any(c => c.Enchantment is { } e && !ParameterRule.FitsPacket(e.Amount)))
+        if (player.Deck.Cards.SelectMany(AttachedEnchantments.All).Any(e => !ParameterRule.FitsPacket(e.Amount)))
         {
             if (RunManager.Instance.NetService?.Type.IsMultiplayer() == true)
                 throw new InvalidDataException("Deck enchantment exceeds packet range.");

@@ -14,13 +14,14 @@ internal static class BaseLibLobbyReceiverPatch
 
     private static bool Prepare()
     {
-        var version = typeof(CustomMessageWrapper).Assembly.GetName().Version;
-        if (version is not { Major: 3, Minor: 4, Build: 9 }) return false;
+        // Some BaseLib builds target the host constructor twice. Check the
+        // installed patches so corrected builds keep their own receivers.
+        if (!HasMisplacedClientPatch()) return false;
 
         _register = Bind("Register");
         _unregister = Bind("Unregister");
         if (_register is not null && _unregister is not null) return true;
-        MainFile.Logger.Error("[Lobby rules] BaseLib 3.4.9 lobby receiver compatibility methods are unavailable.");
+        MainFile.Logger.Error("[Lobby rules] BaseLib lobby receiver compatibility methods are unavailable.");
         return false;
     }
 
@@ -33,9 +34,15 @@ internal static class BaseLibLobbyReceiverPatch
             yield return client;
 
         // On the affected binary the misplaced client patch also registers a second host receiver.
-        if (Harmony.GetPatchInfo(host)?.Postfixes.Any(p => p.owner == "BaseLib" &&
-                p.PatchMethod.DeclaringType?.Name == "NetClientCustomMessagePatches") == true)
+        if (HasMisplacedClientPatch())
             yield return host;
+    }
+
+    private static bool HasMisplacedClientPatch()
+    {
+        var host = AccessTools.GetDeclaredConstructors(typeof(NetHostGameService)).Single();
+        return Harmony.GetPatchInfo(host)?.Postfixes.Any(p => p.owner == "BaseLib" &&
+            p.PatchMethod.DeclaringType?.Name == "NetClientCustomMessagePatches") == true;
     }
 
     private static Action<INetGameService>? Bind(string name) =>

@@ -16,7 +16,7 @@ internal sealed class EvidenceCache(string? directory)
     {
         byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(new
         {
-            RuleVersion, ScannerRevision = 24, host, assembly, dependencies = dependencies.Order(StringComparer.Ordinal),
+            RuleVersion, ScannerRevision = 25, host, assembly, dependencies = dependencies.Order(StringComparer.Ordinal),
             models = models.OrderBy(m => m.Id, StringComparer.Ordinal).ThenBy(m => m.TypeName, StringComparer.Ordinal), budget
         });
         return Hash(bytes);

@@ -18,7 +18,7 @@ internal static class EnchantRestSiteOptionPatch
     [HarmonyPatch(typeof(RestSiteOption), nameof(RestSiteOption.Generate))]
     private static void AddEnchantOption(Player player, List<RestSiteOption> __result)
     {
-        if (player.Deck.Cards.Any(card => card.Enchantment is Clone)
+        if (player.Deck.Cards.Any(card => Enchanting.ThirdParty.AttachedEnchantments.All(card).Any(e => e is Clone))
             && __result.All(option => option.OptionId != "CLONE"))
         {
             // PaelsGrowth normally supplies this exact base-game option. Cards

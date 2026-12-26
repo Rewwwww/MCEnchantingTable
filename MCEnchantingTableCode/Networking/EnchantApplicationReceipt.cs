@@ -13,11 +13,10 @@ internal sealed record EnchantApplicationReceipt(bool Applied, string? StateDige
 {
     // Compare persisted state and observable card/attachment properties. Runtime references
     // and state absent from these public contracts still require representative host tests.
-    internal static EnchantApplicationReceipt Capture(Player owner, CardModel card, EnchantOfferItem item)
+    internal static EnchantApplicationReceipt Capture(Player owner, CardModel card, EnchantOfferItem item, AttachedEnchantments before, int? expected)
     {
-        if (!ReferenceEquals(card.Owner, owner) || card.Enchantment is not { } enchantment ||
-            enchantment.Id.ToString() != item.ModelId || !ParameterRule.FitsPacket(enchantment.Amount) ||
-            (item.SourceMod is null && enchantment.Amount != item.EffectiveAmount))
+        var enchantment = before.ChangeWithAmount(item.ModelId, item.InputAmount, expected, true, out int effective);
+        if (!ReferenceEquals(card.Owner, owner) || enchantment is null)
             return new(false, null);
 
         var writer = new PacketWriter();
@@ -26,13 +25,17 @@ internal sealed record EnchantApplicationReceipt(bool Applied, string? StateDige
         {
             item.InputAmount,
             item.EffectiveAmount,
-            ActualEffectiveAmount = enchantment.Amount,
+            ActualEffectiveAmount = effective,
             SerializedCard = Convert.ToHexString(SHA256.HashData(writer.Buffer.AsSpan(0, writer.BytePosition))),
             EnergyCost = card.EnergyCost.GetWithModifiers(CostModifiers.Local),
             card.EnergyCost.CostsX,
             Keywords = card.Keywords.Order().ToArray(),
             CardVariables = ReadVariables(card.DynamicVars),
-            EnchantmentVariables = ReadVariables(enchantment.DynamicVars),
+            Attached = AttachedEnchantments.All(card).Select(e => new
+            {
+                Id = e.Id.ToString(), e.Amount, Primary = ReferenceEquals(e, card.Enchantment),
+                Changed = before.WasChanged(e), Variables = ReadVariables(e.DynamicVars)
+            }).ToArray(),
             owner.Creature.CurrentHp
         };
         return new(true, Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(state))));

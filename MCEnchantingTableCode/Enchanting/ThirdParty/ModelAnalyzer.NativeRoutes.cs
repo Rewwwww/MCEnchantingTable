@@ -332,7 +332,7 @@ internal sealed partial class ModelAnalyzer
                                 !facts.TryGetValue((MethodDefinitionHandle)constructor, out var ctor) || ctor.Owner != typeGetter.Owner ||
                                 !StoresArgument(ctor, typeField, 1) || !StoresArgument(ctor, amountField, 8)) continue;
                             string model = TypeName(md, MetadataTokens.EntityHandle(x[j].Operand));
-                    if (!models.Contains(model) || !definitions.TryGetValue(model, out var modelType) ||
+                            if (!models.Contains(model) || !definitions.TryGetValue(model, out var modelType) ||
                                 !OptionFilterMatchesEligibility(modelType, x[j + 10].Operand)) continue;
                             if (!result.TryGetValue(model, out var amounts)) result.Add(model, amounts = []);
                             amounts.Add(value);
@@ -370,11 +370,24 @@ internal sealed partial class ModelAnalyzer
                 card.Op != OpCodes.Ldarg_1 || predicate.Op != OpCodes.Call || ret.Op != OpCodes.Ret) return false;
             return md.GetTypeDefinition(model).GetMethods().Any(m => facts.TryGetValue(m, out var f) &&
                 f.Name == "CanEnchant" && IsReadOnlyEligibility(md, m, facts, new(), 0) &&
-                f.Il is [var self, var cardArg, var standard, var branch, var no, var noRet, var targetCard, var check, var end] &&
-                self.Op == OpCodes.Ldarg_0 && cardArg.Op == OpCodes.Ldarg_1 && CallsHost(md, standard, Enchantment, "CanEnchant") &&
-                (branch.Op == OpCodes.Brtrue || branch.Op == OpCodes.Brtrue_S) && branch.End + branch.Operand == targetCard.Offset &&
-                no.Constant == 0 && noRet.Op == OpCodes.Ret && targetCard.Op == OpCodes.Ldarg_1 &&
-                check.Op == OpCodes.Call && check.Operand == predicate.Operand && end.Op == OpCodes.Ret);
+                f.Il.Length == 9 && f.Il[0].Op == OpCodes.Ldarg_0 && f.Il[1].Op == OpCodes.Ldarg_1 &&
+                CallsHost(md, f.Il[2], Enchantment, "CanEnchant") &&
+                MatchesGuardedPredicate(f.Il, predicate.Operand));
+        }
+
+        // Both layouts implement base.CanEnchant(card) && predicate(card).
+        static bool MatchesGuardedPredicate(Instruction[] il, int predicateToken)
+        {
+            var branch = il[3];
+            bool jumpOnSuccess = branch.Op == OpCodes.Brtrue || branch.Op == OpCodes.Brtrue_S;
+            if (!jumpOnSuccess && branch.Op != OpCodes.Brfalse && branch.Op != OpCodes.Brfalse_S)
+                return false;
+            int success = jumpOnSuccess ? 6 : 4;
+            int failure = jumpOnSuccess ? 4 : 7;
+            return branch.End + branch.Operand == il[jumpOnSuccess ? success : failure].Offset &&
+                il[failure].Constant == 0 && il[failure + 1].Op == OpCodes.Ret &&
+                il[success].Op == OpCodes.Ldarg_1 && il[success + 1].Op == OpCodes.Call &&
+                il[success + 1].Operand == predicateToken && il[success + 2].Op == OpCodes.Ret;
         }
     }
 

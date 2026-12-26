@@ -129,7 +129,8 @@ internal sealed class ThirdPartyCandidate
     {
         try
         {
-            if (!card.IsMutable || card.Enchantment is not null || !(isolate ? canonical.ToMutable() : canonical).CanEnchant(card))
+            if (!card.IsMutable || !(isolate ? canonical.ToMutable() : canonical).CanEnchant(card) ||
+                !AttachedEnchantments.CanInspect(card, canonical))
                 return "StandardCardEligibilityRejected";
             if (scope is not null && !scope.Allows(card)) return "CardOutsideVerifiedScope";
             return null;
@@ -175,13 +176,13 @@ internal sealed class ThirdPartyCandidate
         if (denial is not null) return new(ThirdPartyApplyStatus.Rejected, denial);
         try
         {
-            var applied = CardCmd.Enchant(canonical.ToMutable(), card, InputAmount);
-            if (applied is null || !ReferenceEquals(card.Enchantment, applied) || !ReferenceEquals(applied.Card, card) ||
-                applied.GetType() != ModelType || applied.Id != canonical.Id || applied.Amount < 0 ||
-                multiplayer && !ParameterRule.FitsPacket(applied.Amount) ||
-                ExpectedEffectiveAmount is int expected && applied.Amount != expected)
+            var before = new AttachedEnchantments(card);
+            var returned = CardCmd.Enchant(canonical.ToMutable(), card, InputAmount);
+            var applied = before.ChangeWithAmount(canonical.Id.ToString(), InputAmount, ExpectedEffectiveAmount, multiplayer, out int effective);
+            if (applied is null || applied.GetType() != ModelType || returned is null ||
+                (!ReferenceEquals(returned, applied) && !ReferenceEquals(returned, card.Enchantment)))
                 return new(ThirdPartyApplyStatus.ResultMismatch, "UnexpectedAttachedModelOrEffectiveAmount; card may have changed");
-            return new(ThirdPartyApplyStatus.Applied, "Applied", applied.Amount);
+            return new(ThirdPartyApplyStatus.Applied, "Applied", effective);
         }
         catch (Exception e)
         {
@@ -195,7 +196,9 @@ internal sealed class ThirdPartyCandidate
         if (VerifiedCardId is not null && card.Id.ToString() != VerifiedCardId)
             return "CardOutsideVerifiedScope";
 #endif
-        return MatchesCanonical(canonical) ? CheckStandardCard(canonical, card, Scope, IsolateEligibility) : "ModelIdentityChanged";
+        if (!MatchesCanonical(canonical)) return "ModelIdentityChanged";
+        return CheckStandardCard(canonical, card, Scope, IsolateEligibility) ??
+            (InputAmount <= 0 && AttachedEnchantments.RequiresPositiveInput(card) ? "AdditionalSlotChangesInput" : null);
     }
 
     private bool MatchesCanonical(EnchantmentModel canonical) =>

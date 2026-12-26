@@ -275,7 +275,8 @@ internal sealed class ThirdPartyPool
             entry.Entry.Identity.ModId == source);
         if (model is null || !_settings.Allows(model.Entry.Identity, slot, model.Entry.DefaultEnabled) ||
             !ThirdPartyCandidate.Matches(model.Rule, input, effective) ||
-            CheckCard(model, card) is not null) return null;
+            CheckCard(model, card) is not null ||
+            (input <= 0 && AttachedEnchantments.RequiresPositiveInput(card))) return null;
         return Freeze(model, input, effective);
     }
 
@@ -295,6 +296,9 @@ internal sealed class ThirdPartyPool
         _models.Where(model => selected?.Contains(model.Entry.Identity.Id) != true &&
             _settings.Allows(model.Entry.Identity, slot, model.Entry.DefaultEnabled) &&
             CheckCard(model, card) is null &&
+            (!AttachedEnchantments.RequiresPositiveInput(card) ||
+                (model.Rule.Kind == ParameterKind.NativeRange ? model.Rule.Maximum > 0 :
+                    model.Rule.Choices.Any(choice => choice.Input > 0))) &&
             (preview is null || model.Rule.Kind == ParameterKind.NativeRange ||
                 model.Rule.Choices.All(choice => preview(Freeze(model, choice.Input,
                     choice.ExpectedEffective ?? choice.Input)))));
@@ -313,6 +317,8 @@ internal sealed class ThirdPartyPool
         }
         var model = legal[rng.NextInt(legal.Length)];
         var (input, effective) = RollParameter(model.Rule, rng);
+        // Preserve the original roll for mixed ranges. Never re-roll or rewrite an invalid input.
+        if (input <= 0 && AttachedEnchantments.RequiresPositiveInput(card)) return null;
         var candidate = Freeze(model, input, effective);
         return model.Rule.Kind != ParameterKind.NativeRange || preview is null || preview(candidate) ? candidate : null;
     }

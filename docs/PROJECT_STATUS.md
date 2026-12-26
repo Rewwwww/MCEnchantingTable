@@ -2,7 +2,7 @@
 
 > 最近发布核对：2026-12-18。实现以源码为准，玩法目标见 DESIGN.md。
 
-> 当前唯一任务队列见文末 H9。此前各阶段为历史快照。
+> 当前唯一任务队列见文末 H13。此前各阶段为历史快照。
 
 ## 1. 基线
 
@@ -742,3 +742,47 @@ H8 交付目录 `artifacts/EnchantmentTable-v0.1.7-H8-local/MCEnchantingTable`�
 - H9.2 GitHub 发布基线为 H8 的原始 ZIP，1,818,561 字节，SHA-256 `8c0ee0f9cf9f9cc4de6b2e5fe3f31b798786cdd96abe5e69dfa36ea1c97369d4`。上传源、工坊回下载目录和 ZIP 的六个安装文件逐项一致。工坊清单额外包含 6,784 字节的 Loader 运行日志，GitHub 附件不含该日志。正式源码、资源和构建输入与 H8 快照一致。以远端 v0.1.7 注释标签、Release 和附件摘要为交付凭据。
 - H9.3 暂缓。统一 Loader 自行加载 Content DLL 与[工坊规则第三条](https://megacrit.com/sts2-mod-rules/)冲突。后续先验证单程序集在 Stable 和 Beta 下的加载与模型注册。
 - H9.4 暂缓。程序集文件读取及分析缓存存在第五条未来合规风险。后续评估已加载模型信息和 ModStorage，当前不迁移。详见 PIT-038。
+
+## H10 · v0.1.8 多重附魔（唯一队列续）
+H10-1 原生选卡、集合差分、收据及恢复已实施，H10-2 双端构建及隔离回归进行中，H10-3 本地包验收待完成。H9 合规事项仍暂缓。
+
+- H10-2 双版 ExportRelease 已构建，独立回归各 225 项通过。当前包 7ef3c927abe1313eef506001f9f817d9bb193d864ae3bddb62432bb727404a3d。Stable v18multi 的打击为 9 伤 3 格，v18multicapture→v18multiresume 实际火堆抽到锋利 1，跨进程 7 伤 3 格。v18mp 原观察器以旧参数反射收据，不能计为通过，改用 v18mpb。Beta v18multi 混入符文开场，战斗等待超时，改用最小组合补测。证据根 artifacts/shared-sessions。
+
+- H10-2 Stable 无附魔扩展、只启用第三方、只启用多重、两者同时启用均取得实机证据（v18bare、v18single、v18multicapture、v18multipig），Pig 打击追加 Bulwark 并复制和恢复成功。新增原生可叠加夹具，v18-regression-Stable/Beta 各 229 项通过。继续 Beta 和双端。
+
+- 纠正 H10-2：首包不可交付。v18multipig 复制与恢复一致但应用隔离，v18mpc 也拒绝。v18mpd 确认额外槽位把输入 0 转为 1（壁垒应为 5）。原始单人报告仅凭已停用和复制成功的判定不充分。追加路径已增加输入保护，改用正参数复核。v18mpb 两版双端关闭第三方时火堆、先古和恢复均通过。v18mxmultimat 两版与 v18mxmulti265 Stable 正数混合组合通过。
+
+- H10-3 最终候选包 artifacts/EnchantmentTable-v0.1.8-local-r2（1271e872a55bcf4f2e37af005b26f3c0c529e5a4fe1d2f67fdb7e9918c2cd363），两端构建和独立回归各 229 项通过。r2mpc-* 双端伶俐 3 追加蛇 2 通过，确认后机会关闭、同名卡不变，继续验证恢复及单人。r2multipig-* 目录为打包哈希保护拦下的错误路径，未执行游戏，以 r2bmultipig-* 为准。
+
+### H10 恢复点 · v0.1.8 本地测试包已交付，等待用户确认
+
+H10-1 已实施，H10-2 已完成针对性验收，H10-3 已完成本地打包。只使用 artifacts/EnchantmentTable-v0.1.8-local-r2/EnchantmentTable-v0.1.8-local-r2.zip（1,832,460 字节，SHA-256 1271e872a55bcf4f2e37af005b26f3c0c529e5a4fe1d2f67fdb7e9918c2cd363），同目录有安装文件夹和 SHA256SUMS.txt。无 r2 后缀的首包仅为问题对照，不用于游玩。
+- 最终 r2multi 两版实战 9 伤 3 格。r2bmultipig 两版机会 Complete，伶俐 3 与蛇 2 复制及磁盘恢复通过。r2mpc 两版双端正式确认、收据、同名卡、重试保护、跨进程 ResumeCheckpoint 均通过，双端恢复集合及摘要一致。组合数量及结论见 DEV_NOTES 的 H10。宿主已恢复并确认锁可独占。未做 199 项全量、混版联机或独立同名分实例实机验收。未提交或发布。后续由用户确认，统一 Loader 第三条冲突和文件系统第五条风险仍未解决。
+
+### H11 唯一任务队列 · 2026-12-25 参考资源更新
+
+- H11-1 已实施。选型、来源提交、历史保留及清理见 REFERENCE_MODS.md H11。仍用 H10 r2，未重新打包。工坊合规第三、五条待处理。
+- H11-2 已执行。artifacts/shared-sessions/refs18Core-{Stable,Beta} 与 refs18Extra-{Stable,Beta} 的 admission-report.json 按完整 ID 对照。两版均登记 199 普通及 1 内部载荷，ID 无增删，两版类型相同。Stable 技术准入 199，Beta 就绪普通 96、准入 95。两份 CSV 最后三列为本轮记录，旧 Excel 及历史效果结论不作为新版本实测。
+- H11-3 已通过代表回归。refs18Libraries 两版、refs19Draw-Beta；refs18Multi 两版 admission-report.json 伶俐 3 追加锋利 3，20→11、格挡 +3，同名伶俐拒绝。refs21Effect 两版 player-flow.jsonl 鱼丸角色打击、控制前置及偏好、正式候选确认、复制，蛇 2 手牌 +2 且格挡 +3。refs18Pig 有磁盘恢复对照。宿主已恢复、锁可独占。未重跑联机与全生命周期。
+- H11-4 存在阻碍。refs19Extra-Beta 不加载附魔台仍报 CardFactoryMerchantMoreEnchantPatchCardType.Postfix 目标不存在，103 项未就绪，等作者更新后仅重跑 Extra。refs19Previous-Beta 与 refs19Current-Beta 同机 6→5，YUWANCARD-ARTHROPOD_KILLER 由原生固定 2 变成参数证据不足，不能以推测值 1 放行。下一步获授权后对照 SelfHelpBookPatch 的类型传参与 115 发行程序集，定位参数关联缺口。未更改正式代码。
+- 恢复入口：在 artifacts/phase3 用 ./Run-Refs.ps1 -Suite Beta -ProfileName Current -SessionLabel refsNextCurrent -IsolateSpecialFolders；仅在发生变化后重测。Draw GitHub 跨渠道核对待完整附件。等待发布决定。
+
+
+### H12 唯一任务队列 · v0.1.8 r3 发布准备
+
+- H12-1 已实施。ModelAnalyzer.NativeRoutes.cs 验证同一原生适用性条件的两种分支布局，EvidenceCache.cs 扫描版本 25。旧 0.114 和新版 0.115 发行 DLL 的作者入口均传入 2。H11 与 r3 的缓存及准入结果仅 Beta 节肢杀手变化。离线对照见 artifacts/phase3/r3compare/results.jsonl，三组新旧发行 DLL 共 88 个模型的规则一致。
+- H12-2 已实施。ExportRelease 两版独立 Release 回归各 229 项。artifacts/EnchantmentTable-v0.1.8-local-r3 内 ZIP SHA-256 为 4acb681db0af3d963c94d4fcbfecedaea20a88acfa28d22c3412a36f84011ad5。沿用 r2 的 PCK，两个 Content 重新构建。原 r2 包及记录保留。
+- H12-3 已执行。artifacts/shared-sessions/r3core、r3combined、r3multi、r3off、r3pig 和 r3extra 为中间构建验收。Beta 合并来源 96 项就绪普通附魔全准入，Standalone 103 项未初始化。双版原版叠加 9 伤 3 格，关闭第三方后原版仍可叠加，未装多重附魔时原生拒绝。
+- H12-4 已实施。Beta 双端握手超时，等待双方大厅就绪仍复现。BaseLib 3.4.10 客户端补丁指向主机构造器，已将原 3.4.9 专用保护改为按实际补丁判断。初版 r3 在 artifacts/phase3/r3-before-receiver，已重建并进入后续实例校验。恢复入口在 artifacts/phase3 执行 Run-R3Mp.ps1 -Suite Beta -ProfileName eco-pig-more-beta -IsolateSpecialFolders -ExpectedThirdParty ENCHANTMENT.YUWANCARD-ARTHROPOD_KILLER -ExpectedInput 2 -ExpectedEffective 2 -Scenario Enchant，成功后传入本次 checkpoint.save 执行 ResumeCheckpoint。工坊合规第三、五条仍待处理。
+- H12-5 已通过针对性验收。Stable 双端 6da6f87f 记录 EnchantLib 对输入 2 分拆为两个独立的 1，原有单实例校验拒绝。已修改 AttachedEnchantments、ThirdPartyCandidate、EnchantApplicationReceipt，核对全部新增实例及总量。接收修复版在 artifacts/phase3/r3-before-stack，首轮拆分修复在 artifacts/phase3/r3-stack-first。重新构建并通过两版独立回归，最终 ZIP 双端验收通过。
+- H12-6 已通过最终包回归。最终 ZIP 1832835 字节，完整文件清单见同目录 SHA256SUMS.txt。r3delivery-{Stable,Beta} 登记 200，Stable 准入 199，Beta 就绪普通 96 项全部准入。r3deliverymulti 两版 9 伤 3 格，r3deliveryoffMulti 两版关闭第三方池后原版可追加，r3deliveryoffPlain 两版原生拒绝。双端确认和恢复见 DEV_NOTES H12。四次双端会话与八次单人会话均核对解压文件哈希。宿主已恢复，锁可独占。
+- H12-7 待发布决定。保留 r2，使用 H12 的最终 r3。More EnchantStandalone 的 Beta 初始化问题等待上游修复。工坊第三、五条风险继续保留。只完成代表场景，未覆盖所有第三方冲突组合。后续复测入口为 artifacts/phase3/Run-R3.ps1 和 Run-R3Mp.ps1。
+
+
+### H13 唯一任务队列 · v0.1.8 GitHub 正式发布
+
+- H13-1 发布基线为 H12 最终 r3。GitHub 正式版本 [v0.1.8](https://github.com/Rewwwww/MCEnchantingTable/releases/tag/v0.1.8) 使用注释标签关联本次源码提交，附件 EnchantmentTable-v0.1.8.zip 共 1,832,835 字节，SHA-256 `4acb681db0af3d963c94d4fcbfecedaea20a88acfa28d22c3412a36f84011ad5`。三个程序集与构建输出一致，已按匹配的 PDB 核对 Loader 8 个源文件及两版各 74 个 Content 源文件。以远端标签、Release 和附件摘要核验交付。
+- H13-2 待实施。按工坊第三条整改 Loader。
+- H13-3 待实施。按第五条调整文件系统访问和分析器数据来源。
+- H13-4 待实施。第三方开发者主动普通兼容接口。
+- H13-5 待实施。第三方开发者主动等级兼容接口。

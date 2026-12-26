@@ -239,7 +239,7 @@ var card = strike.ToMutable();
 Assert(candidate.Apply(defaultModel, card, true).Status == ThirdPartyApplyStatus.Applied && card.Enchantment?.Amount == 4,
     "standard application uses original input and validates actual amount");
 Assert(candidate.Apply(defaultModel, card, true).Status == ThirdPartyApplyStatus.Rejected,
-    "existing enchantment prevents standard application");
+    "native nonstackable enchantment rejects a second application");
 var wrong = defaultRule with { Choices = [new(0, 5)] };
 var mismatch = ThirdPartyCandidate.Create(Row(defaultModel, wrong), defaultModel, wrong, 0, 5, null, true)!;
 Assert(mismatch.Apply(defaultModel, strike.ToMutable(), true).Status == ThirdPartyApplyStatus.ResultMismatch,
@@ -704,6 +704,22 @@ MegaCrit.Sts2.Core.Models.ModelDb.Inject(typeof(Fixtures.Late));
 Assert(!beforeRefresh.Any(e=>e.Identity.TypeName=="Fixtures.Late") &&
     RegisteredEnchantmentCatalog.Build(null).Any(e=>e.Identity.TypeName=="Fixtures.Late"),"late registration appears in next snapshot");
 var runtime = MegaCrit.Sts2.Core.Models.ModelDb.Enchantment<Fixtures.RuntimeResult>();
+MegaCrit.Sts2.Core.Models.ModelDb.Inject(typeof(Fixtures.Stackable));
+var stacking = MegaCrit.Sts2.Core.Models.ModelDb.Enchantment<Fixtures.Stackable>();
+var stackPick = ThirdPartyCandidate.FreezeAutomatic(Row(stacking, native), stacking, native, 1, 1)!;
+var stackCard = strike.ToMutable();
+Assert(stackPick.ApplyChecked(stacking, stackCard, false).Status == ThirdPartyApplyStatus.Applied,
+    "first stack application without EnchantLib");
+var priorStack = new AttachedEnchantments(stackCard);
+Assert(priorStack.Change(stacking.Id.ToString(), 1, 1, false) is null,
+    "an unchanged attachment is not an application");
+Assert(stackPick.ApplyChecked(stacking, stackCard, false).Status == ThirdPartyApplyStatus.Applied &&
+    stackCard.Enchantment?.Amount == 2 &&
+    ReferenceEquals(priorStack.Change(stacking.Id.ToString(), 1, 1, true), stackCard.Enchantment),
+    "native stack delta is checked independently of the final amount");
+Assert(priorStack.Change(stacking.Id.ToString(), 2, 2, true) is null &&
+    priorStack.Change(defaultModel.Id.ToString(), 1, 1, false) is null,
+    "wrong increment and wrong model do not produce a receipt");
 var runtimeRow = Row(runtime,native);
 var variable = ThirdPartyCandidate.FreezeAutomatic(runtimeRow,runtime,native,1,1);
 foreach(int value in new[]{0,1,255,256,65535,65536,int.MaxValue,-1})

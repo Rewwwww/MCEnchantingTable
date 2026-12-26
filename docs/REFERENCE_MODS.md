@@ -2,7 +2,7 @@
 
 本文记录 `D:\AAAPKBC\Files\Mods\StS2\References` 的只读证据。参考 Mod 只用于学习架构和生命周期，不是当前游戏 API 的权威定义，也不能直接复制反编译代码。
 
-> 当前目录状态审计：2026-11-25。相对路径以工作目录 `D:\AAAPKBC\Files\Mods\StS2` 为起点。目录内容会随作者更新；使用前必须重新检查 manifest、源码和目标游戏版本。
+> 当前选用版本见文末 H11，以下为历史快照。目录状态审计：2026-11-25。相对路径以工作目录 `D:\AAAPKBC\Files\Mods\StS2` 为起点。目录内容会随作者更新；使用前必须重新检查 manifest、源码和目标游戏版本。
 
 ## 1. 证据规则
 
@@ -215,3 +215,45 @@ Standalone0.12.3.1的商店补丁仍要求CreateForMerchant(Player,IEnumerable<C
 EO0.0.7单人Standard清洁牌组原生加载再次附魔，关闭ModifyStarter的原生对照不变。第一幕精确来源MVID的管理单人/多人恢复受保护，第二幕起不被此规则阻断；仅MC模型禁用不阻止上游独立回调，不能作为安全规避。非MC管理旧存档不由MC新规则接管。正常继续按钮显示来源版本限制，原始有效文件保留。
 
 Steam现v0.115.0/public-beta（只读核对），本轮复用隔离Beta0.114及Stable0.111.1，未重建宿主或迁移API。此处所有Beta结论均限定0.114；现有References不是0.115完整签核。
+
+## H11 · 2026-12-25 参考资源选型（取代上文旧版本选择）
+
+Stable 0.111.1 / Beta 0.115.0。仅指本机订阅和可核实的作者发布渠道，不能据此断言服务器没有更晚构建。源码按发布标签或 DLL 提交定位，标签不保证二进制可复现。以下为 References 下实际工作树。
+
+|源码目录及官方来源|标签或实际变体|提交|
+|---|---|---|
+|[BaseLib](https://github.com/Alchyr/BaseLib-StS2/tree/549bda652283239814fa4c5497bd33a8f5595fdf)|v3.4.10|549bda652283239814fa4c5497bd33a8f5595fdf|
+|[DrawAndGuessMod](https://github.com/QingTian-222/Sts2Mod_DrawAndGuessMod/tree/5c8d35eae4a3e7c4e1a8ee64e1d82fe788bd76ae)|v0.10.2|5c8d35eae4a3e7c4e1a8ee64e1d82fe788bd76ae|
+|[EnchantedOfferings](https://github.com/themagickoala/sts2-enchanted-offerings/tree/a6234bc0c62e17cf869ee3075ac773f499b09df8)|v0.0.7|a6234bc0c62e17cf869ee3075ac773f499b09df8|
+|[HextechRunes](https://github.com/s1f102500012/HextechRunes/tree/c9f7e1eab14b3ba58b6d3078742024a9cf20eef6)|HextechRunes-v0.11.0|c9f7e1eab14b3ba58b6d3078742024a9cf20eef6|
+|[JmcModLib](https://github.com/JMC-Mods/SlayTheSpire2_JmcModLib/tree/bc30ab4001e3381020f756b0ce804c4a1207d855)|v1.10.2|bc30ab4001e3381020f756b0ce804c4a1207d855|
+|[MoreEnchantStandalone](https://github.com/Miooowo/STS2-MoreEnchantStandalone/tree/ba837e034d73c235da078b4afb11c6ab4d6acfd0)|v0.12.3.1|ba837e034d73c235da078b4afb11c6ab4d6acfd0|
+|[MultiEnchantmentMod](https://github.com/1939323749/MultiEnchantmentMod/tree/3f88aae803a8aaf3943b96fd7574e5682139ffdc)|v2.5.4|3f88aae803a8aaf3943b96fd7574e5682139ffdc|
+|[RitsuLib](https://github.com/BAKAOLC/STS2-RitsuLib/tree/341af75039d91d79711601870f19a1e6b80ef473)|v0.6.27|341af75039d91d79711601870f19a1e6b80ef473|
+|[SpireCraft](https://github.com/Fe1tHat/sts2-spirecraft-mod/tree/03be47b916880144d65a92d380e04581b9531a22)|v1.1.0|03be47b916880144d65a92d380e04581b9531a22|
+|[STS2CustomMods](https://github.com/spencerqfox/sts2-custom-mods/tree/ce8042bd9c6a7147b9eb9a427c5a3ed4ba8d941d)|AllModsv2|ce8042bd9c6a7147b9eb9a427c5a3ed4ba8d941d|
+|[YuWanCard](https://github.com/YuWan886/Sts2-YuWanCard/tree/07a6b6ed82dd7f9bb6bed7fdd433aecf1b5905f9)|0.115.0 实际变体|07a6b6ed82dd7f9bb6bed7fdd433aecf1b5905f9|
+
+### 正式文件选择与证据
+
+ReleasedPackages/Selected.json 为宿主分配路径，Beta 的 MoreEnchantStandalone 仅限故障对照。INVENTORY.json 记录主程序集及变体，SHA256SUMS.txt 包括全部发行附件、辅助文件及索引。工坊编号可在 https://steamcommunity.com/sharedfiles/filedetails/?id= 后查询。下列 10 份工坊目录与本机订阅逐文件同哈希，实机均从隔离 mods 加载。未更改编译接口 3.4.5 或最低 BaseLib 3.4.9。
+
+|内部 ID|原 → 当前发行|来源及对应关系|实测范围|
+|---|---|---|---|
+|BaseLib|3.4.9 → 3.4.10|3737335127，GitHub 三文件相同，DLL 291f2606 与标签只差版本项目文件|两版|
+|BaseLibCompatibilityHelper|随 3.4.9 → 历史|3.4.10 不再分发独立助手，保留旧附件|未额外安装|
+|MoreEnchantments|0.4.15 → 0.4.16|3747575739，Boninall，未核实公开源码|Stable 仍用 0.4.15，0.4.16 最低 0.115，均 80 普通及 1 载荷|
+|YuWanCard|0.5.13 → 同号新增变体|3747566068，Stable 0.111.1 为 0.5.12+26cac1b6b00445b33e3e486cc904b576f9ed4614，113/114 为 0e535ca6304392ccee0eec4356c0a9d98150164a，115 见上表，旧 GitHub 1117 不含完整变体|6/6、5/6|
+|HextechRunes|0.10.4 → 0.11.0|3747501308，111/114/115，入口 13388c34 与标签只差 latest-version.json|两版 1|
+|MoreEnchantStandalone|0.12.3.1 不变|GitHub 预发行，稳定标签 0.12.2，DLL 无提交证明|Stable 103，Beta 初始化失败|
+|HeavyEnchantment|0.0.2 不变|3747819002，AllModsv2 附件不同，未证明同源构建|两版 1|
+|EnchantedOfferings|0.0.7 不变|GitHub，BaseLib ≥3.1.2，DLL 51a2401c 与标签差工作流、项目文件及 dist|两版 8|
+|MultiEnchantmentMod|2.6.5 → 3.0.0|3747561525，需 EnchantLib ≥1.2.0，公开 2.5.4 落后|两版实战|
+|EnchantLib|1.1.1 → 1.2.1|3827534573，与上项均为 7fb701f1ce964cce08411fd5b2aab652626699f7，未找到对应公开提交|两版实战|
+|STS2-RitsuLib|0.6.18 → 0.6.27|3747602295，31e82606 与标签树相同。GitHub 变体包清单和 DLL 不同，保留两渠道|两版，115 使用 114 接口|
+|JmcModLib|1.10.2 不变|3747526103，GitHub 主文件相同，包装差异，DLL 3724ca84 早于标签|两版|
+|DrawAndGuessMod|0.10.1 → 0.10.2|3769077257，需 STS2-RitsuLib ≥0.6.22，两个标签同提交，新 DLL 匹配；GitHub 新附件超时，未确认跨渠道一致|最低 115，Beta 初始化及 DINOv2 加载；仅暂存时略过 macOS 库及符号、说明以满足大小限制|
+|SpireCraft|1.1.0 源码|未取得可验证正式安装包|未测|
+|STS2CustomMods|main 5a39417 → AllModsv2|Heavy 子目录相同，另六个既有附件 DoorRemaker、FogOfWar、FriendTrading、FrozenHand、NeowCustomMode、RandomCharacterCustomMode 仅归档|只测 Heavy|
+
+保留 2.6.5 内置 1.1.1、旧鱼丸差分、旧宿主及不同渠道唯一证据。四个已按压缩包复核的解压副本移除，合计 91 文件 229227512 字节。另丢弃未完成下载 22609722 字节。CampfireTrade 仅有历史记录。旧固定样本与回放不重定向。当前入口 artifacts/phase3/Run-Refs.ps1 和 r2 的 Run-R2、Run-R2Mpb、Run-R2Mpc 使用 Selected.json，早期非 r2 驱动不用作当前验收。

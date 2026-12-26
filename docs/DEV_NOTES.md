@@ -1010,3 +1010,24 @@ EO本次样本为清洁原版起始牌恢复后出现Strike上的Inky及Defend�
 - 普通新局可使用第三方附魔，支持按来源和单项配置。第三方角色及卡牌可参与附魔，按模型原生条件筛选目标。兼容功能仍在测试，参考集 199/199 仅指普通附魔技术准入，效果、生命周期及多人覆盖另计。
 - 改进单人读档的冻结规则恢复、多人候选及确认同步。更新中英文设置和提示，选择词条时保留附魔前卡面，确认后显示实际变化。正式导出排除隔离测试入口。
 - GitHub 复用 H8 原始安装包，不重新构建。工坊清单对照及合规待办见 PROJECT_STATUS.md 的 H9。
+
+## v0.1.8 · H10 多重附魔
+
+- 统一 Loader 与双 Content 同步到 0.1.8，保留 BaseLib 最低 3.4.9。不引入多重附魔硬依赖。原生过滤后检查是否能读取真实结果，火堆复制选项也识别额外 Clone。卡牌归属、原生适用、参数和机会检查仍在，未恢复实时预览。单人和多人以原生序列化为准，恢复时检查已附着模型的注册身份和目标。收据摘要覆盖集合，仍须同版联机，未改协议号。
+- 发行库实测 3.0.0/1.2.1 双版与 2.6.5/1.1.1 Stable。GetEnchantments 读取实体，GetAdditionalEnchantments 不含主附魔，GetGameplayEnchantments 在旧版另有过滤。默认不解析私有载荷。安装库后相同蛇被原生拒绝，未安装时蛇 2 + 2 合并成 4。独立同名实体按新增引用识别，未取得同名分实例实机样本。
+- 最终 ZIP 证据位于 artifacts/shared-sessions。r2multi 两版打击伶俐 3 + 锋利 3，实际 20→11、格挡增 3。r2mxmultimat 双版与 r2mxmulti265 Stable 各 27 次，22 应用、5 原生拒绝，复制一致。上限 2 通过外置夹具设置类型上限，原库自行判定，额外数值改变可改变牌组摘要且还原后一致。r2mxmat-Stable 无库 22 次，12 应用、10 拒绝。r2bmultipig 为真实猪角色卡、战斗掉书、受控书数和来源、火堆选择确认、复制及磁盘恢复。r2mpc 使用两个本机 ENet 进程与正式机会确认。隔离测试有房间/卡牌和参数前置，非自然整局。
+- 复用同轮零输入修正前、未涉及额外槽位零输入的测试。v18bare、v18single 为关闭第三方与未加载多重库的基线，v18multicapture / v18multiresume 为关闭第三方的单人跨进程恢复与 7 伤 3 格，v18mpb 为关闭第三方的双端火堆、先古及多人恢复。早期 v18multipig、v18mpc 不能作为成功证据。详见 KNOWN_PITFALLS。旧版 Loader 及文件系统合规任务未处理。
+
+
+### H12 · v0.1.8 r3 参数与大厅回归
+
+YuWanCard 0.114 与 0.115 的 SelfHelpBookPatch 都在选项构造中传入 2，经同一选项的类型和数值读取调用 CardCmd.Enchant。旧版 CanEnchant 通过 brtrue 跳到谓词，新版用 brfalse 跳至返回 false。两种布局都要求基础检查通过且委托谓词与选项过滤一致。扫描缓存修订为 25，契约版本仍为 18。离线对照 MoreEnchantments 81、HextechRunes 1、YuWanCard 6，完整 Rules 在同一分析器下均一致。H11 与 r3 的两版实测目录只有 Beta 节肢杀手从暂定 1 转为原生固定 2。两版核心来源各有 65 项存在输入与预期生效数值不同的规则，继续分开记录。
+
+BaseLib 3.4.10 的 NetClientCustomMessagePatches.TargetMethod 在实际程序集仍取 NetHostGameService。初版 r3 的 Beta 双端三次超时，客户端提示 CustomMessageWrapper 没有接收器。等待大厅就绪仍复现。正式修复按 Harmony 已安装的错位补丁启用现有接收保护。R3Mp 隔离驱动只同步准备时机，使用游戏实际消息、规则握手和收据。
+
+最终包的 Beta 客户端以 NativeFixed 2 确认节肢杀手，主机确认锋利 3，双方已有伶俐。确认及跨进程恢复的完整牌组摘要一致，重复确认拒绝，同名卡未改。会话 r3mpc-Beta-Enchant-94cecf3f4a494d0096beb683fe45f194 和 r3mpc-Beta-ResumeCheckpoint-869df8af07934212b9863ba2af89e74c。
+
+
+Stable 0.111.1 的 YuWanCard 内容变体与 Beta 不同。追加节肢杀手 2 时，EnchantLib 1.2.1 的 AttachNewAdditionalEnchantmentStacks 可将一次调用展开为两个独立实例，每个数值 1。旧结果检查会拒绝，触发多人一致性保护。现按同类型、同身份、同目标、独立新实例及总量匹配输入校验，另核对有明确要求的生效值。已存在实例必须保留。收据对全部变化实例标记并记录总量。正式设置、存档与协议版本维持原值。隔离驱动按完整实例及数值比较重试前后状态。
+
+最终 ZIP 的双端确认及恢复已通过。Stable 节肢杀手 1+1，Beta 节肢杀手 2。两端均已保留伶俐 3，重复确认被拒绝，同名卡未改，保存前后牌组摘要一致。证据在 artifacts/shared-sessions 下的 r3mpc-Stable-Enchant-55fa626cc6cb4369b8175adb091ddb23、r3mpc-Stable-ResumeCheckpoint-a985df9116e04421adc356b12a55298d、r3mpc-Beta-Enchant-593f7350cb49456fa7fd43b80ff5406e 和 r3mpc-Beta-ResumeCheckpoint-f401e28ca49842e0b1410129e374aa80。前述 94cecf3f 与 869df8af 属于中间包。
